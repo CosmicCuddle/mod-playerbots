@@ -53,3 +53,50 @@ def invariant_problems(before, after, quarantined_before, quarantined_after, log
         if any(marker in line for marker in FORBIDDEN_LOG_MARKERS):
             problems.append(f"gear activity logged on a NotReady refusal: {line[:80]}")
     return problems
+
+
+# --- N1a: NotReady from a dead bot (design PB79 section 2). DEFINED / NOT EXECUTED. ----------------------------
+# No new mechanism is needed: Core's stamp is withheld while !IsAlive() (PlayerStorage.cpp:471). The operator GM
+# account kills the bot with the stock `.die` command, then the commander sends `autogear`. Death does not stop
+# the AI tick (that applies only to quarantine), so the queued world operation reaches the gate.
+N1A = {
+    "id": "N1a dead random bot: AutoGear refused as NotReady",
+    "status": "DEFINED / NOT EXECUTED",
+    "readiness_source": "Player::IsAlive() == false (part of CapturePB59InventoryStamp)",
+    "capabilities": ("executor_api", "gm_die_command", "alive_probe"),
+    "steps": (
+        "preflight (PR77) and startup gate (PR78-PR80)",
+        "probe: bot alive; record inventory, mail, durability",
+        "operator: .die on the bot",
+        "probe: bot dead",
+        "commander: autogear",
+        "wait for exactly one result line",
+        "probe: bot still dead",
+        "record inventory, mail, durability again",
+    ),
+    "expect": EXPECT,
+    "proves": "the readiness gate refuses on a real Core not-ready state",
+    "does_not_prove": "the quarantine-specific A1 path (N1b)",
+}
+# N1b (real quarantine) is DESIGN ONLY until its scope is approved: tests/PB79_QUARANTINE_FIXTURE_DESIGN.md.
+N1B_STATUS = "DESIGN ONLY: needs approved Core and Playerbots fixture seams"
+
+PASS, FAIL, INCONCLUSIVE = "PASS", "FAIL", "INCONCLUSIVE"
+
+
+def n1a_blockers(capabilities):
+    problems = [f"{name} unavailable" for name in N1A["capabilities"] if capabilities.get(name) is not True]
+    if capabilities.get("executor_api") is not True:
+        problems.append("without the executor API, Ready() is always true: legacy fallback, unverified")
+    return problems
+
+
+def n1a_verdict(capabilities, dead_before_command, dead_after_result, outcome_problems, invariant_list):
+    """INCONCLUSIVE whenever the bot was not provably dead for the whole window (e.g. the AI revived it);
+    never PASS without every capability, a clean NotReady result and unchanged evidence."""
+    if n1a_blockers(capabilities):
+        return INCONCLUSIVE, n1a_blockers(capabilities)
+    if dead_before_command is not True or dead_after_result is not True:
+        return INCONCLUSIVE, ["bot not provably dead across the command (revived or unknown)"]
+    problems = list(outcome_problems) + list(invariant_list)
+    return (FAIL, problems) if problems else (PASS, [])

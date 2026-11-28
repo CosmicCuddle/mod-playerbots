@@ -21,6 +21,18 @@ file swapped in between those two steps was accepted. It is now opened once with
 read (4096 bytes) comes from the same descriptor. Invalid UTF-8, NUL, CR and multi-line content are refused, and
 errors carry no data.
 
+**Endpoint correction (CS01 7242446289):** `--mysql` fields were only split and checked for being non-empty. A
+newline in the user field wrote extra lines into the option file (for example a second `host=`), and ports such as
+`99999 ` or `+3306` were accepted. Now:
+- the host must be exactly `127.0.0.1` or `localhost`;
+- the port must be ASCII decimal 1-65535, with no sign, space or leading zero;
+- the user must be 1-32 characters of `[A-Za-z0-9_.-]`.
+
+The serialiser itself refuses a control character in any field, so the option file can't be injected even through
+an unvalidated `Credentials`. The password file also refuses every C0 control character and DEL. Errors never echo
+the input. A model of the option-file reader confirms that legal special passwords, such as `#`, `"`, `\`, `;`,
+`'`, `=[client]=` and Unicode, round-trip, with exactly one host entry.
+
 **Residual risks, unchanged in this scope:**
 - **The servers' environment.** Core reads database credentials only from its config or `AC_*_DATABASE_INFO`, so
   the authserver and worldserver environments hold the password. On Linux that's readable only by the same user

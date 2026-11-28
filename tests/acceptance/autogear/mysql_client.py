@@ -10,6 +10,7 @@
   stderr line only, scrubbed of the password. The command line is never reported.
 """
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -84,25 +85,54 @@ def read_password_file(path, after_open=None):
     except UnicodeDecodeError:
         raise ValueError("the password file is not UTF-8") from None
     password = text[:-1] if text.endswith("\n") else text
-    if not password or any(c in password for c in "\n\r\0"):
+    if not password or "\n" in password:
         raise ValueError("the password file must hold exactly one non-empty line")
+    if has_control(password):
+        raise ValueError("the password file contains a control character")
     return password
 
 
+FIXTURE_HOSTS = ("127.0.0.1", "localhost")
+USER_RE = re.compile(r"[A-Za-z0-9_.-]{1,32}")
+PORT_RE = re.compile(r"[1-9][0-9]{0,4}")
+
+
+def has_control(text):
+    return any(ord(c) < 0x20 or ord(c) == 0x7F for c in text)
+
+
 def parse_endpoint(spec, password_file):
+    """`host;port;user` for the local fixture. Each field is checked exactly; errors never echo input.
+
+    - host: exactly `127.0.0.1` or `localhost`, the only documented fixture endpoints;
+    - port: decimal 1-65535, no sign, space or leading zero;
+    - user: 1-32 of `A-Z a-z 0-9 _ . -` (MySQL's user length limit), so no quote, backslash or control.
+    """
     parts = spec.split(";")
     if len(parts) == 4:
         raise ValueError("--mysql must be host;port;user; a password in argv is refused, use --mysql-password-file")
     if len(parts) != 3 or not all(parts):
         raise ValueError("--mysql must be host;port;user")
+    host, port, user = parts
+    if host not in FIXTURE_HOSTS:
+        raise ValueError("--mysql host must be 127.0.0.1 or localhost")
+    if not PORT_RE.fullmatch(port) or not 1 <= int(port) <= 65535:
+        raise ValueError("--mysql port must be a decimal number from 1 to 65535")
+    if not USER_RE.fullmatch(user):
+        raise ValueError("--mysql user must be 1-32 characters of letters, digits, '_', '.' or '-'")
     if not password_file:
         raise ValueError("--mysql-password-file is required")
-    return Credentials(*parts, read_password_file(password_file))
+    return Credentials(host, port, user, read_password_file(password_file))
 
 
 def option_text(creds):
+    """Serialise for `--defaults-file`. Refuses any control character in any field, so a value can never end
+    its line and start another option, even if Credentials was built without parse_endpoint."""
     def quoted(value):
-        return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
+        value = str(value)
+        if has_control(value):
+            raise ValueError("option file value contains a control character")
+        return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
     return ("[client]\n" f"host={quoted(creds.host)}\n" f"port={quoted(creds.port)}\n"
             f"user={quoted(creds.user)}\n" f"password={quoted(creds.password)}\n" "protocol=TCP\n")
 

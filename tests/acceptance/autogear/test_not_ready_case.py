@@ -53,5 +53,36 @@ class NotReadyCaseTest(unittest.TestCase):
                 self.assertTrue(case.invariant_problems(*args))
 
 
+class N1aManifestTest(unittest.TestCase):
+    CAPS = {name: True for name in case.N1A["capabilities"]}
+
+    def test_manifest_is_not_executed_and_n1b_design_only(self):
+        self.assertEqual(case.N1A["status"], "DEFINED / NOT EXECUTED")
+        self.assertTrue(case.N1B_STATUS.startswith("DESIGN ONLY"))
+        self.assertIs(case.N1A["expect"], case.EXPECT)
+
+    def test_clean_dead_bot_run_passes(self):
+        self.assertEqual(case.n1a_verdict(self.CAPS, True, True, [], []), (case.PASS, []))
+
+    def test_revive_or_unknown_is_inconclusive_never_pass(self):
+        for before, after in ((True, False), (False, True), (None, True), (True, None), (False, False)):
+            with self.subTest(before=before, after=after):
+                self.assertEqual(case.n1a_verdict(self.CAPS, before, after, [], [])[0], case.INCONCLUSIVE)
+
+    def test_missing_capability_is_inconclusive(self):
+        for name in case.N1A["capabilities"]:
+            with self.subTest(name=name):
+                verdict, problems = case.n1a_verdict({**self.CAPS, name: False}, True, True, [], [])
+                self.assertEqual(verdict, case.INCONCLUSIVE)
+        _, problems = case.n1a_verdict({**self.CAPS, "executor_api": False}, True, True, [], [])
+        self.assertTrue(any("legacy fallback, unverified" in p for p in problems))
+
+    def test_wrong_outcome_or_changed_evidence_fails(self):
+        wrong = case_outcome_problems([line(refusal=0, ran="true", new=1)], case.EXPECT)
+        self.assertEqual(case.n1a_verdict(self.CAPS, True, True, wrong, [])[0], case.FAIL)
+        changed = case.invariant_problems(STATE, {**STATE, "mail": 1}, True, True, [])
+        self.assertEqual(case.n1a_verdict(self.CAPS, True, True, [], changed)[0], case.FAIL)
+
+
 if __name__ == "__main__":
     unittest.main()
