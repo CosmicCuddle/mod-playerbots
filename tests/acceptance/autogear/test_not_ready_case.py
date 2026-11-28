@@ -55,33 +55,79 @@ class NotReadyCaseTest(unittest.TestCase):
 
 class N1aManifestTest(unittest.TestCase):
     CAPS = {name: True for name in case.N1A["capabilities"]}
+    DEAD = {"before": True, "after": True, "covering_execution": True}
+    CLEAN = case.evidence_findings(STATE, STATE, ["PB59 AutoGear bot=..."])
+
+    def verdict(self, caps=None, dead=None, outcome=(), evidence=None):
+        hard, unknown = evidence if evidence is not None else self.CLEAN
+        return case.n1a_verdict(self.CAPS if caps is None else caps, self.DEAD if dead is None else dead,
+                                list(outcome), hard, unknown)
 
     def test_manifest_is_not_executed_and_n1b_design_only(self):
         self.assertEqual(case.N1A["status"], "DEFINED / NOT EXECUTED")
         self.assertTrue(case.N1B_STATUS.startswith("DESIGN ONLY"))
         self.assertIs(case.N1A["expect"], case.EXPECT)
 
-    def test_clean_dead_bot_run_passes(self):
-        self.assertEqual(case.n1a_verdict(self.CAPS, True, True, [], []), (case.PASS, []))
+    def test_clean_run_with_covering_death_evidence_passes(self):
+        self.assertEqual(self.CLEAN, ([], []))
+        self.assertEqual(self.verdict(), (case.PASS, []))
 
-    def test_revive_or_unknown_is_inconclusive_never_pass(self):
-        for before, after in ((True, False), (False, True), (None, True), (True, None), (False, False)):
-            with self.subTest(before=before, after=after):
-                self.assertEqual(case.n1a_verdict(self.CAPS, before, after, [], [])[0], case.INCONCLUSIVE)
+    def test_endpoint_samples_alone_are_inconclusive(self):
+        for dead in ({"before": True, "after": True}, {"before": True, "after": True, "covering_execution": None},
+                     {"before": True, "after": False, "covering_execution": True},
+                     {"before": None, "after": True, "covering_execution": True}, {}, None):
+            with self.subTest(dead=dead):
+                self.assertEqual(case.n1a_verdict(self.CAPS, dead, [], [], [])[0], case.INCONCLUSIVE)
 
-    def test_missing_capability_is_inconclusive(self):
+    def test_missing_capability_or_legacy_fallback_is_inconclusive(self):
         for name in case.N1A["capabilities"]:
             with self.subTest(name=name):
-                verdict, problems = case.n1a_verdict({**self.CAPS, name: False}, True, True, [], [])
-                self.assertEqual(verdict, case.INCONCLUSIVE)
-        _, problems = case.n1a_verdict({**self.CAPS, "executor_api": False}, True, True, [], [])
+                self.assertEqual(self.verdict(caps={**self.CAPS, name: False})[0], case.INCONCLUSIVE)
+        _, problems = self.verdict(caps={**self.CAPS, "executor_api": False})
         self.assertTrue(any("legacy fallback, unverified" in p for p in problems))
 
-    def test_wrong_outcome_or_changed_evidence_fails(self):
+    def test_unknown_evidence_is_inconclusive_not_unchanged(self):
+        for before, after, logs in ((STATE, {"rows": STATE["rows"], "mail": 0}, []), (None, STATE, []),
+                                    (STATE, STATE, None)):
+            with self.subTest(after=after, logs=logs):
+                evidence = case.evidence_findings(before, after, logs)
+                self.assertEqual(evidence[0], [])
+                self.assertTrue(evidence[1])
+                self.assertEqual(self.verdict(evidence=evidence)[0], case.INCONCLUSIVE)
+
+    def test_hard_failure_is_never_masked_by_uncertainty(self):
+        changed = case.evidence_findings(STATE, {**STATE, "durability": {100: (59, 60)}}, [])
         wrong = case_outcome_problems([line(refusal=0, ran="true", new=1)], case.EXPECT)
-        self.assertEqual(case.n1a_verdict(self.CAPS, True, True, wrong, [])[0], case.FAIL)
-        changed = case.invariant_problems(STATE, {**STATE, "mail": 1}, True, True, [])
-        self.assertEqual(case.n1a_verdict(self.CAPS, True, True, [], changed)[0], case.FAIL)
+        logged = case.evidence_findings(STATE, STATE, ["Player::DurabilityRepair item 100"])
+        for name, kwargs in (("changed", {"evidence": changed}), ("wrong", {"outcome": wrong}),
+                             ("logged", {"evidence": logged})):
+            for uncertainty in ({}, {"dead": {"before": True, "after": False}},
+                                {"caps": {**self.CAPS, "executor_api": False}},
+                                {"dead": {}, "caps": {}}):
+                with self.subTest(hard=name, uncertainty=uncertainty):
+                    verdict, problems = self.verdict(**kwargs, **uncertainty)
+                    self.assertEqual(verdict, case.FAIL)
+                    if uncertainty:
+                        self.assertTrue(any(p.startswith("also uncertain:") for p in problems))
+
+    def test_hard_change_with_partly_unknown_evidence_still_fails(self):
+        evidence = case.evidence_findings(STATE, {"rows": [], "mail": 0}, [])  # rows changed, durability unknown
+        verdict, problems = self.verdict(evidence=evidence)
+        self.assertEqual(verdict, case.FAIL)
+        self.assertTrue(any("durability evidence missing" in p for p in problems))
+
+    def test_no_spurious_pass(self):
+        import itertools
+        caps_options = (self.CAPS, {**self.CAPS, "alive_probe": False})
+        dead_options = (self.DEAD, {"before": True, "after": True})
+        evidence_options = (self.CLEAN, case.evidence_findings(STATE, None, []),
+                            case.evidence_findings(STATE, {**STATE, "mail": 1}, []))
+        outcome_options = ((), ("case refusal differs before explicit save",))
+        for caps, dead, evidence, outcome in itertools.product(caps_options, dead_options, evidence_options,
+                                                               outcome_options):
+            verdict, _ = case.n1a_verdict(caps, dead, list(outcome), *evidence)
+            clean = caps is self.CAPS and dead is self.DEAD and evidence is self.CLEAN and not outcome
+            self.assertEqual(verdict == case.PASS, clean)
 
 
 if __name__ == "__main__":
