@@ -91,12 +91,41 @@ def n1a_blockers(capabilities):
     return problems
 
 
-def n1a_verdict(capabilities, dead_before_command, dead_after_result, outcome_problems, invariant_list):
-    """INCONCLUSIVE whenever the bot was not provably dead for the whole window (e.g. the AI revived it);
-    never PASS without every capability, a clean NotReady result and unchanged evidence."""
-    if n1a_blockers(capabilities):
-        return INCONCLUSIVE, n1a_blockers(capabilities)
-    if dead_before_command is not True or dead_after_result is not True:
-        return INCONCLUSIVE, ["bot not provably dead across the command (revived or unknown)"]
-    problems = list(outcome_problems) + list(invariant_list)
-    return (FAIL, problems) if problems else (PASS, [])
+def evidence_findings(before, after, log_lines):
+    """(hard, unknown): a change or forbidden log line is a hard observed failure; missing evidence is unknown."""
+    hard, unknown = [], []
+    for key in ("rows", "mail", "durability"):
+        if before is None or after is None or key not in before or key not in after:
+            unknown.append(f"{key} evidence missing")
+        elif before[key] != after[key]:
+            hard.append(f"{key} changed on a NotReady refusal")
+    if log_lines is None:
+        unknown.append("log evidence missing")
+    else:
+        for line in log_lines:
+            if any(marker in line for marker in FORBIDDEN_LOG_MARKERS):
+                hard.append(f"gear activity logged on a NotReady refusal: {line[:80]}")
+    return hard, unknown
+
+
+def n1a_verdict(capabilities, dead_evidence, outcome_problems, hard_findings, unknown_findings):
+    """Hard observed failures first, then uncertainty, then PASS.
+
+    - FAIL whenever the result line is wrong or inventory, mail, durability or the log show activity, even if the
+      bot may have revived or a capability is missing: a hard change is never masked as INCONCLUSIVE. The
+      uncertainty is listed alongside, for review.
+    - INCONCLUSIVE when a capability is missing, any evidence is unknown, or death is not proven across the command.
+      Two endpoint samples (`before`, `after`) are not enough: `covering_execution` must be reviewed evidence that
+      the bot was dead when the world operation ran.
+    - PASS only with none of the above.
+    """
+    uncertain = list(n1a_blockers(capabilities)) + list(unknown_findings)
+    dead = dead_evidence or {}
+    if not all(dead.get(key) is True for key in ("before", "after", "covering_execution")):
+        uncertain.append("bot not proven dead across the command execution (revived, unknown or endpoints only)")
+    hard = list(outcome_problems) + list(hard_findings)
+    if hard:
+        return FAIL, hard + [f"also uncertain: {u}" for u in uncertain]
+    if uncertain:
+        return INCONCLUSIVE, uncertain
+    return PASS, []

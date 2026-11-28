@@ -33,6 +33,13 @@ an unvalidated `Credentials`. The password file also refuses every C0 control ch
 the input. A model of the option-file reader confirms that legal special passwords, such as `#`, `"`, `\`, `;`,
 `'`, `=[client]=` and Unicode, round-trip, with exactly one host entry.
 
+**Stderr correction (CS01 7244318861):** a client error used to include the last stderr line with the raw
+password replaced. A JSON-escaped, hex, reversed or split copy would have survived that. Errors now carry no
+stderr text at all: only `rc` and a fixed classification read from the numeric `ERROR nnnn` code, such as
+`access denied` or `cannot connect`. Report scrubbing also removes the JSON, UTF-8 JSON, repr and unicode-escape
+forms the runner itself can produce. A split or otherwise transformed copy, for example in a server log, can't be
+found by scrubbing; that is a documented residual.
+
 **Residual risks, unchanged in this scope:**
 - **The servers' environment.** Core reads database credentials only from its config or `AC_*_DATABASE_INFO`, so
   the authserver and worldserver environments hold the password. On Linux that's readable only by the same user

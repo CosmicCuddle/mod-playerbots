@@ -9,6 +9,7 @@
 - Every call has a timeout. Failures and timeouts raise `MysqlError` with the return code and the last
   stderr line only, scrubbed of the password. The command line is never reported.
 """
+import json
 import os
 import re
 import stat
@@ -154,9 +155,32 @@ def option_file(creds):
         os.rmdir(directory)
 
 
+def secret_forms(secret):
+    """The password and the escaped forms the runner itself can produce (JSON and Python repr/unicode escapes).
+    A split or otherwise transformed copy cannot be found this way; the runner therefore never copies untrusted
+    client output into errors at all (see `run`)."""
+    forms = {secret, json.dumps(secret)[1:-1], json.dumps(secret, ensure_ascii=False)[1:-1], repr(secret)[1:-1],
+             secret.encode("unicode_escape").decode("ascii")}
+    return sorted((f for f in forms if f), key=len, reverse=True)
+
+
 def scrub(text, creds):
     secret = creds.password if creds else None
-    return text.replace(secret, "<redacted>") if secret and text else text
+    if not secret or not text:
+        return text
+    for form in secret_forms(secret):
+        text = text.replace(form, "<redacted>")
+    return text
+
+
+ERROR_CLASSES = {1045: "access denied", 1044: "access denied", 1049: "unknown database", 2002: "cannot connect",
+                 2003: "cannot connect", 2005: "unknown host", 2013: "connection lost", 1064: "syntax error"}
+
+
+def classify(stderr):
+    """A bounded, non-secret classification. Only the numeric MySQL error code is read; no stderr text is kept."""
+    match = re.search(r"\bERROR (\d{4}) ", stderr or "")
+    return ERROR_CLASSES.get(int(match.group(1)), "other error") if match else "no error code"
 
 
 def child_env():
@@ -174,8 +198,8 @@ def run(creds, arguments, stdin=None, timeout=DEFAULT_TIMEOUT, runner=subprocess
         except OSError as error:
             raise MysqlError(f"cannot run mysql: {error.strerror}") from None
     if done.returncode:
-        last = (done.stderr or "").strip().splitlines()[-1:] or ["no detail"]
-        raise MysqlError(f"mysql failed rc={done.returncode}: {scrub(last[0], creds)}")
+        # Untrusted client output is never copied: only the return code and a fixed classification.
+        raise MysqlError(f"mysql failed rc={int(done.returncode)}: {classify(done.stderr)}")
     return done.stdout
 
 

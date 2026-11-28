@@ -89,7 +89,7 @@ class MysqlClientTest(unittest.TestCase):
         with self.assertRaises(MysqlError) as caught:
             run(creds(), ["-e", "x"], runner=rec)
         self.assertNotIn(SECRET, str(caught.exception))
-        self.assertIn("<redacted>", str(caught.exception))
+        self.assertNotIn("near", str(caught.exception))  # CS01 7244318861: no stderr text at all, only rc + class
 
     def test_every_call_has_a_timeout(self):
         rec = Recorder()
