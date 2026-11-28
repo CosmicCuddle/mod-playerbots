@@ -7,6 +7,10 @@ from case_outcome import case_outcome_problems
 from test_not_ready_oracle import line
 
 STATE = {"rows": [(0, 0, 100, 20)], "mail": 0, "durability": {100: (60, 60)}}
+
+
+def log(*lines):
+    return {"since": 10, "until": 90, "lines": list(lines)}
 ALL = {name: True for name in case.CAPABILITIES}
 
 
@@ -56,7 +60,7 @@ class NotReadyCaseTest(unittest.TestCase):
 class N1aManifestTest(unittest.TestCase):
     CAPS = {name: True for name in case.N1A["capabilities"]}
     DEAD = {"before": True, "after": True, "covering_execution": True}
-    CLEAN = case.evidence_findings(STATE, STATE, ["PB59 AutoGear bot=..."])
+    CLEAN = case.evidence_findings(STATE, STATE, log("PB59 AutoGear bot=..."))
 
     def verdict(self, caps=None, dead=None, outcome=(), evidence=None):
         hard, unknown = evidence if evidence is not None else self.CLEAN
@@ -87,7 +91,7 @@ class N1aManifestTest(unittest.TestCase):
         self.assertTrue(any("legacy fallback, unverified" in p for p in problems))
 
     def test_unknown_evidence_is_inconclusive_not_unchanged(self):
-        for before, after, logs in ((STATE, {"rows": STATE["rows"], "mail": 0}, []), (None, STATE, []),
+        for before, after, logs in ((STATE, {"rows": STATE["rows"], "mail": 0}, log()), (None, STATE, log()),
                                     (STATE, STATE, None)):
             with self.subTest(after=after, logs=logs):
                 evidence = case.evidence_findings(before, after, logs)
@@ -96,9 +100,9 @@ class N1aManifestTest(unittest.TestCase):
                 self.assertEqual(self.verdict(evidence=evidence)[0], case.INCONCLUSIVE)
 
     def test_hard_failure_is_never_masked_by_uncertainty(self):
-        changed = case.evidence_findings(STATE, {**STATE, "durability": {100: (59, 60)}}, [])
+        changed = case.evidence_findings(STATE, {**STATE, "durability": {100: (59, 60)}}, log())
         wrong = case_outcome_problems([line(refusal=0, ran="true", new=1)], case.EXPECT)
-        logged = case.evidence_findings(STATE, STATE, ["Player::DurabilityRepair item 100"])
+        logged = case.evidence_findings(STATE, STATE, log("Player::DurabilityRepair item 100"))
         for name, kwargs in (("changed", {"evidence": changed}), ("wrong", {"outcome": wrong}),
                              ("logged", {"evidence": logged})):
             for uncertainty in ({}, {"dead": {"before": True, "after": False}},
@@ -111,7 +115,7 @@ class N1aManifestTest(unittest.TestCase):
                         self.assertTrue(any(p.startswith("also uncertain:") for p in problems))
 
     def test_hard_change_with_partly_unknown_evidence_still_fails(self):
-        evidence = case.evidence_findings(STATE, {"rows": [], "mail": 0}, [])  # rows changed, durability unknown
+        evidence = case.evidence_findings(STATE, {"rows": [(0, 0, 101, 21)], "mail": 0}, log())  # rows changed, durability unknown
         verdict, problems = self.verdict(evidence=evidence)
         self.assertEqual(verdict, case.FAIL)
         self.assertTrue(any("durability evidence missing" in p for p in problems))
@@ -120,14 +124,65 @@ class N1aManifestTest(unittest.TestCase):
         import itertools
         caps_options = (self.CAPS, {**self.CAPS, "alive_probe": False})
         dead_options = (self.DEAD, {"before": True, "after": True})
-        evidence_options = (self.CLEAN, case.evidence_findings(STATE, None, []),
-                            case.evidence_findings(STATE, {**STATE, "mail": 1}, []))
+        evidence_options = (self.CLEAN, case.evidence_findings(STATE, None, log()),
+                            case.evidence_findings(STATE, {**STATE, "mail": 1}, log()))
         outcome_options = ((), ("case refusal differs before explicit save",))
         for caps, dead, evidence, outcome in itertools.product(caps_options, dead_options, evidence_options,
                                                                outcome_options):
             verdict, _ = case.n1a_verdict(caps, dead, list(outcome), *evidence)
             clean = caps is self.CAPS and dead is self.DEAD and evidence is self.CLEAN and not outcome
             self.assertEqual(verdict == case.PASS, clean)
+
+
+
+class EvidenceShapeTest(unittest.TestCase):
+    """CS01 7246923347: null, empty, malformed or unscoped evidence is unknown, never unchanged."""
+
+    def test_both_sides_null_is_unknown_not_unchanged(self):
+        empty = {"rows": None, "mail": None, "durability": None}
+        hard, unknown = case.evidence_findings(empty, dict(empty), log())
+        self.assertEqual(hard, [])
+        self.assertEqual(len(unknown), 3)
+
+    def test_malformed_values_are_unknown(self):
+        bad = {
+            "rows": ([], [(0, 0, 100)], [(0, 0, 100, "20")], [[0, 0, 100, 20]], [(0, 0, -1, 20)], "rows", {}),
+            "mail": (None, -1, "0", 0.0, True),
+            "durability": ({}, {100: (61, 60)}, {100: [60, 60]}, {0: (1, 1)}, {"100": (1, 1)}, {100: (-1, 60)}),
+        }
+        for key, values in bad.items():
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    broken = {**STATE, key: value}
+                    hard, unknown = case.evidence_findings(broken, dict(broken), log())
+                    self.assertEqual(hard, [])
+                    self.assertTrue(any(key in u for u in unknown))
+
+    def test_unscoped_or_malformed_logs_are_unknown(self):
+        for bad in (None, [], ["line"], {"lines": []}, {"since": 5, "until": 4, "lines": []},
+                    {"since": -1, "until": 4, "lines": []}, {"since": 0, "until": 4, "lines": "x"},
+                    {"since": 0, "until": 4, "lines": [1]}, {"since": 0, "until": 4, "lines": [], "extra": 1}):
+            with self.subTest(log=bad):
+                hard, unknown = case.evidence_findings(STATE, STATE, bad)
+                self.assertEqual(hard, [])
+                self.assertTrue(any("log evidence" in u for u in unknown))
+
+    def test_observed_change_keeps_priority_over_other_unknowns(self):
+        hard, unknown = case.evidence_findings(STATE, {**STATE, "mail": 1, "durability": None}, None)
+        self.assertEqual(hard, ["mail changed on a NotReady refusal"])
+        self.assertEqual(len(unknown), 2)
+        verdict, problems = case.n1a_verdict({n: True for n in case.N1A["capabilities"]},
+                                             {"before": True, "after": True, "covering_execution": True}, [],
+                                             hard, unknown)
+        self.assertEqual(verdict, case.FAIL)
+
+    def test_one_side_malformed_is_unknown_not_a_change(self):
+        hard, unknown = case.evidence_findings(STATE, {**STATE, "rows": None}, log())
+        self.assertEqual(hard, [])
+        self.assertEqual(unknown, ["rows evidence missing or malformed"])
+
+    def test_wellformed_unchanged_evidence_is_clean(self):
+        self.assertEqual(case.evidence_findings(STATE, dict(STATE), log("PB59 AutoGear bot=1")), ([], []))
 
 
 if __name__ == "__main__":

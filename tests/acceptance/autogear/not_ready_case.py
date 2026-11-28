@@ -91,18 +91,59 @@ def n1a_blockers(capabilities):
     return problems
 
 
-def evidence_findings(before, after, log_lines):
-    """(hard, unknown): a change or forbidden log line is a hard observed failure; missing evidence is unknown."""
+def _is_int(value, minimum=0):
+    return type(value) is int and value >= minimum
+
+
+def snapshot_problem(key, value):
+    """Shape check against the runner's snapshot contract; None means the value is well formed.
+
+    - rows: non-empty list of 4-int (bag, slot, item guid, item entry) tuples, as `Fixture.inventory` returns
+      (a fixture bot is always geared, so an empty list is not evidence);
+    - mail: int >= 0, as `Fixture.inventory` returns;
+    - durability: non-empty dict of item guid -> (current, maximum) with 0 <= current <= maximum.
+    """
+    if key == "rows":
+        ok = (isinstance(value, list) and value and
+              all(isinstance(r, tuple) and len(r) == 4 and all(_is_int(v) for v in r) for r in value))
+    elif key == "mail":
+        ok = _is_int(value)
+    else:
+        ok = (isinstance(value, dict) and value and
+              all(_is_int(k, 1) and isinstance(v, tuple) and len(v) == 2 and _is_int(v[0]) and _is_int(v[1])
+                  and v[0] <= v[1] for k, v in value.items()))
+    return None if ok else f"{key} evidence missing or malformed"
+
+
+def log_problem(log):
+    """Log evidence must be scoped to the case window: {"since": offset, "until": offset, "lines": [str]},
+    with offsets from `Fixture.log_size` taken before the command and after the result."""
+    if not isinstance(log, dict) or set(log) != {"since", "until", "lines"}:
+        return "log evidence missing or unscoped"
+    if not (_is_int(log["since"]) and _is_int(log["until"]) and log["since"] <= log["until"]):
+        return "log evidence window malformed"
+    if not isinstance(log["lines"], list) or not all(isinstance(line, str) for line in log["lines"]):
+        return "log evidence lines malformed"
+    return None
+
+
+def evidence_findings(before, after, log):
+    """(hard, unknown). A change between two well-formed observations, or a forbidden line in a scoped log, is a
+    hard failure. Missing, null, empty or malformed evidence is unknown, never unchanged."""
     hard, unknown = [], []
     for key in ("rows", "mail", "durability"):
-        if before is None or after is None or key not in before or key not in after:
-            unknown.append(f"{key} evidence missing")
+        observed = [snapshot_problem(key, side.get(key)) if isinstance(side, dict) else f"{key} evidence missing"
+                    for side in (before, after)]
+        problems = [p for p in observed if p]
+        if problems:
+            unknown.append(problems[0])
         elif before[key] != after[key]:
             hard.append(f"{key} changed on a NotReady refusal")
-    if log_lines is None:
-        unknown.append("log evidence missing")
+    problem = log_problem(log)
+    if problem:
+        unknown.append(problem)
     else:
-        for line in log_lines:
+        for line in log["lines"]:
             if any(marker in line for marker in FORBIDDEN_LOG_MARKERS):
                 hard.append(f"gear activity logged on a NotReady refusal: {line[:80]}")
     return hard, unknown
