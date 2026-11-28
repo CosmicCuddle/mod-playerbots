@@ -6,8 +6,8 @@
 - Each call writes a private option file (directory 0700, file 0600) and passes it with
   `--defaults-file`, so no other option file is read. The file is deleted when the call ends.
 - `MYSQL_PWD` is removed from the child's environment and never set.
-- Every call has a timeout. Failures and timeouts raise `MysqlError` with the return code and the last
-  stderr line only, scrubbed of the password. The command line is never reported.
+- Every call has a timeout. Failures and timeouts raise `MysqlError` with the return code and a fixed
+  classification of the numeric MySQL error code only; no stderr text and no command line is reported.
 """
 import json
 import os
