@@ -66,13 +66,15 @@ N1A = {
     "capabilities": ("executor_api", "gm_die_command", "alive_probe"),
     "steps": (
         "preflight (PR77) and startup gate (PR78-PR80)",
-        "probe: bot alive; record inventory, mail, durability",
+        "probe: bot alive",
         "operator: .die on the bot",
         "probe: bot dead",
+        "explicit fixture save, then baseline: inventory, mail, durability (after .die, so death effects are "
+        "not attributed to AutoGear) and log offset",
         "commander: autogear",
         "wait for exactly one result line",
         "probe: bot still dead",
-        "record inventory, mail, durability again",
+        "explicit fixture save, then the same evidence again and the end log offset",
     ),
     "expect": EXPECT,
     "proves": "the readiness gate refuses on a real Core not-ready state",
