@@ -46,7 +46,8 @@ def git_head(path, exclude=()):
 
     Local state that hides changes from `git status` also counts as dirty (CS02 #52 7277491341): index entries
     flagged skip-worktree or assume-unchanged, and untracked files hidden only by `.git/info/exclude` or
-    `core.excludesFile`. Untracked files are listed with the committed `.gitignore` rules alone."""
+    `core.excludesFile`, or by an untracked `.gitignore` (itself dirty). Untracked files are otherwise
+    listed with `.gitignore` rules only."""
     git = ["git", "-C", str(path)]
     pathspec = ["--", "."] + [f":(exclude){entry}" for entry in exclude]
     try:
@@ -57,11 +58,15 @@ def git_head(path, exclude=()):
                                    capture_output=True, text=True, check=True).stdout.strip()
         flags = subprocess.run(git + ["ls-files", "-v"] + pathspec, capture_output=True, text=True,
                                check=True).stdout.splitlines()
+        # `--exclude-per-directory` also reads UNcommitted .gitignore files, which can hide themselves and their
+        # siblings (CS02 #4). Any untracked .gitignore, listed with no exclude rules at all, is dirty.
+        local_ignores = subprocess.run(git + ["ls-files", "--others", "--", ":(glob)**/.gitignore"] + pathspec[2:],
+                                       capture_output=True, text=True, check=True).stdout.strip()
     except (subprocess.CalledProcessError, OSError):
         return None, None
     # `ls-files -v`: lower-case tag = assume-unchanged; "S" = skip-worktree. Either hides edits from status.
     hidden = any(line[:1].islower() or line[:1] == "S" for line in flags)
-    return (out if SHA.fullmatch(out) else None), bool(changed or untracked or hidden)
+    return (out if SHA.fullmatch(out) else None), bool(changed or untracked or hidden or local_ignores)
 
 
 def unlisted_modules(source_dir):

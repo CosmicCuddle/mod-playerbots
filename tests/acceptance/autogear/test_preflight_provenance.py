@@ -125,6 +125,26 @@ class CheckoutProvenanceTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertTrue(self.hidden_state(setup))
 
+    def test_untracked_nested_gitignore_is_dirty(self):
+        """CS02 #4: an untracked sub/.gitignore with `*` hides itself and sub/evil.cpp."""
+        def nested(core):
+            (core / "sub").mkdir()
+            (core / "sub" / ".gitignore").write_text("*\n")
+            (core / "sub" / "evil.cpp").write_text("x")
+        self.assertTrue(self.hidden_state(nested))
+
+        def root_level(core):
+            (core / ".gitignore").write_text("*\n")
+        self.assertTrue(self.hidden_state(root_level))
+
+        def committed(core):
+            (core / "sub").mkdir()
+            (core / "sub" / ".gitignore").write_text("*.o\n")
+            git(core, "add", "sub/.gitignore")
+            git(core, "commit", "-qm", "ignore")
+            (core / "sub" / "out.o").write_text("x")
+        self.assertFalse(self.hidden_state(committed))
+
     def test_flags_or_exclude_rules_alone_are_flagged_or_clean_as_intended(self):
         # A flag without an edit still hides future edits: dirty. Exclude rules that hide nothing: clean.
         self.assertTrue(self.hidden_state(lambda c: git(c, "update-index", "--skip-worktree", "tracked")))
