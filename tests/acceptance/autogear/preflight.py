@@ -41,17 +41,27 @@ def parse_expected_tuple(items):
 
 
 def git_head(path, exclude=()):
-    """(HEAD sha, dirty). Dirty counts tracked changes AND untracked, non-ignored files, except under `exclude`
-    (the listed module roots inside Core, which are checked as their own repositories)."""
+    """(HEAD sha, dirty). Dirty counts tracked changes AND untracked files, except under `exclude` (the listed
+    module roots inside Core, which are checked as their own repositories).
+
+    Local state that hides changes from `git status` also counts as dirty (CS02 #52 7277491341): index entries
+    flagged skip-worktree or assume-unchanged, and untracked files hidden only by `.git/info/exclude` or
+    `core.excludesFile`. Untracked files are listed with the committed `.gitignore` rules alone."""
+    git = ["git", "-C", str(path)]
+    pathspec = ["--", "."] + [f":(exclude){entry}" for entry in exclude]
     try:
-        out = subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD"], capture_output=True, text=True,
-                             check=True).stdout.strip()
-        pathspec = ["--", "."] + [f":(exclude){entry}" for entry in exclude]
-        dirty = subprocess.run(["git", "-C", str(path), "status", "--porcelain", "--untracked-files=normal"]
-                               + pathspec, capture_output=True, text=True, check=True).stdout.strip()
+        out = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        changed = subprocess.run(git + ["status", "--porcelain", "--untracked-files=no"] + pathspec,
+                                 capture_output=True, text=True, check=True).stdout.strip()
+        untracked = subprocess.run(git + ["ls-files", "--others", "--exclude-per-directory=.gitignore"] + pathspec,
+                                   capture_output=True, text=True, check=True).stdout.strip()
+        flags = subprocess.run(git + ["ls-files", "-v"] + pathspec, capture_output=True, text=True,
+                               check=True).stdout.splitlines()
     except (subprocess.CalledProcessError, OSError):
         return None, None
-    return (out if SHA.fullmatch(out) else None), bool(dirty)
+    # `ls-files -v`: lower-case tag = assume-unchanged; "S" = skip-worktree. Either hides edits from status.
+    hidden = any(line[:1].islower() or line[:1] == "S" for line in flags)
+    return (out if SHA.fullmatch(out) else None), bool(changed or untracked or hidden)
 
 
 def unlisted_modules(source_dir):

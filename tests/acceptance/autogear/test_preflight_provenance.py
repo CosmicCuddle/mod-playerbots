@@ -91,6 +91,48 @@ class CheckoutProvenanceTest(unittest.TestCase):
         (self.core / "modules" / "stray.cmake").write_text("x")
         self.assertTrue(any(p.startswith("core:") for p in self.report()))
 
+    def hidden_state(self, setup):
+        with tempfile.TemporaryDirectory() as d:
+            core = Path(d) / "core"
+            repo(core)
+            (core / "tracked").write_text("a")
+            git(core, "add", "tracked")
+            git(core, "commit", "-qm", "t")
+            setup(core)
+            return git_head(core)[1]
+
+    def test_hidden_local_state_is_dirty(self):
+        """CS02 #52 7277491341: skip-worktree, assume-unchanged, info/exclude, core.excludesFile."""
+        def flag(option):
+            def setup(core):
+                git(core, "update-index", option, "tracked")
+                (core / "tracked").write_text("changed")
+            return setup
+
+        def info_exclude(core):
+            (core / ".git" / "info").mkdir(exist_ok=True)
+            (core / ".git" / "info" / "exclude").write_text("hidden.c\n")
+            (core / "hidden.c").write_text("x")
+
+        def excludes_file(core):
+            (core.parent / "global-ignore").write_text("hidden.c\n")
+            git(core, "config", "core.excludesFile", str(core.parent / "global-ignore"))
+            (core / "hidden.c").write_text("x")
+
+        for name, setup in (("skip-worktree", flag("--skip-worktree")),
+                            ("assume-unchanged", flag("--assume-unchanged")),
+                            ("info/exclude", info_exclude), ("core.excludesFile", excludes_file)):
+            with self.subTest(name):
+                self.assertTrue(self.hidden_state(setup))
+
+    def test_flags_or_exclude_rules_alone_are_flagged_or_clean_as_intended(self):
+        # A flag without an edit still hides future edits: dirty. Exclude rules that hide nothing: clean.
+        self.assertTrue(self.hidden_state(lambda c: git(c, "update-index", "--skip-worktree", "tracked")))
+        def harmless(core):
+            (core / ".git" / "info").mkdir(exist_ok=True)
+            (core / ".git" / "info" / "exclude").write_text("*.swp\n")
+        self.assertFalse(self.hidden_state(harmless))
+
     def test_ignored_files_stay_clean(self):
         (self.core / ".gitignore").write_text("build/\n")
         git(self.core, "add", ".gitignore")
