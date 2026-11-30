@@ -9,6 +9,12 @@ from preflight import collect_preflight, parse_expected_tuple, tuple_report
 
 CORE = "d5eee59878bed7991611b0bf6764e73e03885b39"
 PB = "f68ed339d8d82627479f7d40754c97dca9b79521"
+IP = "c1725f84abd382d0d314eccfa6bbed0b4aa89b23"
+CS = "f43bc2c98aa7a291b673158fd578be304607b5e1"
+NX = "80e9de1c39a6dc995188a80c31a5e785d0f2a6f9"
+SHAS = {"core": CORE, "mod-playerbots": PB, "mod-individual-progression": IP, "mod-character-services": CS,
+        "mod-naxxramas-core": NX}
+TUPLE = [f"{name}={sha}" for name, sha in SHAS.items()]
 EMPTY = [["information_schema"], ["mysql"], ["performance_schema"], ["sys"]]
 
 
@@ -25,14 +31,14 @@ def make_fixture(root):
     (dbc / "Map.dbc").write_bytes(b"WDBC")
     configs = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (dist / "etc").glob("*.dist")}
     manifest = root / "manifest.json"
-    manifest.write_text(json.dumps({"core": CORE, "modules": {"mod-playerbots": PB}, "clean": True,
+    manifest.write_text(json.dumps({"core": CORE, "modules": {k: v for k, v in SHAS.items() if k != "core"}, "clean": True,
                                     "conf_dir": str(dist / "etc"),
                                     "binaries": {"authserver": "id", "worldserver": "id"}, "configs": configs}))
     identity = root / "identity.json"
     identity.write_text(json.dumps(IDENTITY))
     return SimpleNamespace(dist=str(dist), build_dir=str(build), dbc=str(dbc), source_dir=str(root / "core"),
                            prefix="agacc1", auth_port=13724, world_port=18085,
-                           expect_tuple=[f"core={CORE}", f"mod-playerbots={PB}"], build_manifest=str(manifest),
+                           expect_tuple=list(TUPLE), build_manifest=str(manifest),
                            expect_db_identity=str(identity))
 
 
@@ -51,8 +57,8 @@ def db_rows(statement):
     return [[g] for g in IDENTITY["grants"]]
 
 
-def heads(path):
-    return (CORE if path.name == "core" else PB), False
+def heads(path, exclude=()):
+    return SHAS[path.name], False
 
 
 def run(args, rows=EMPTY, head=heads):
@@ -79,7 +85,7 @@ class PreflightTest(unittest.TestCase):
             args = make_fixture(root)
             (Path(args.dist) / "logs").mkdir()           # used install
             (Path(args.dbc) / "Map.dbc").unlink()         # no DBC
-            report = run(args, rows=EMPTY + [["agacc1_auth"]], head=lambda path: (None, None))
+            report = run(args, rows=EMPTY + [["agacc1_auth"]], head=lambda path, exclude=(): (None, None))
             self.assertFalse(report["ok"])
             failed = {name for name, check in report["checks"].items() if not check["ok"]}
             self.assertEqual(failed, {"fresh_install", "fresh_databases", "dbc", "source_tuple"})
@@ -96,18 +102,19 @@ class PreflightTest(unittest.TestCase):
             self.assertFalse(report["checks"]["fresh_databases"]["ok"])
 
     def test_tuple_mismatch_dirty_and_missing(self):
-        expected = parse_expected_tuple([f"core={CORE}"])
-        _, problems = tuple_report("/x", expected, head=lambda p: (PB, False))
+        expected = parse_expected_tuple(TUPLE)
+        none = lambda root: []
+        _, problems = tuple_report("/x", expected, head=lambda p, e: (PB, False), list_modules=none)
         self.assertTrue(problems)
-        _, problems = tuple_report("/x", expected, head=lambda p: (CORE, True))
+        _, problems = tuple_report("/x", expected, head=lambda p, e: (SHAS.get(p.name, CORE), True), list_modules=none)
         self.assertTrue(problems)
-        _, problems = tuple_report("/x", expected, head=lambda p: (None, None))
+        _, problems = tuple_report("/x", expected, head=lambda p, e: (None, None), list_modules=none)
         self.assertTrue(problems)
-        _, problems = tuple_report("/x", expected, head=lambda p: (CORE, False))
+        _, problems = tuple_report("/x", expected, head=lambda p, e: (SHAS.get(p.name, CORE), False), list_modules=none)
         self.assertEqual(problems, [])
 
     def test_tuple_arguments_are_strict(self):
-        for bad in (["core=abc"], [f"core={CORE}", f"core={CORE}"], [f"../x={CORE}"], [CORE]):
+        for bad in (["core=abc"], TUPLE + [f"core={CORE}"], [f"../x={CORE}"], [CORE]):
             with self.assertRaises(ValueError):
                 parse_expected_tuple(bad)
 
