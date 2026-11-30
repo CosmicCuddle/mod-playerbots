@@ -41,6 +41,18 @@ are in `tests/PB83_NATIVE_ACCEPTANCE_PREREQUISITES.md`; the detailed case rules 
      --expect-tuple mod-naxxramas-core=80e9de1c39a6dc995188a80c31a5e785d0f2a6f9
    ```
    **Stop** unless it exits 0. Keep its JSON output.
+
+   **Tuple provenance.** The tuple above is the historical **Core88 baseline**. It is kept as the record of what
+   this handoff was written against, and it is **not** silently repinned. A run against a newer Core (for example
+   Core139 or Core146) needs an explicit **proposed candidate tuple** with all five components, each one approved
+   by the owner and CS01 and recorded beside this baseline. Until that exists, there is no approved pin for the
+   candidate, and the run does not happen: fail closed. Never mix baseline and candidate components.
+
+   The preflight enforces the following:
+   - **Exactly five components.** No subset, duplicate or extra name is allowed, and the grammar uses a full match.
+   - **Clean checkouts.** Each checkout must be exactly at its pin and clean. Untracked, non-ignored files count
+     as dirty, both in Core outside the listed module roots and inside each module.
+   - **No unlisted modules.** Any directory under `modules/` that is not in the tuple is refused.
 3. **Run.** Repeat the same arguments without `--preflight-only`, adding:
    - `--world-sql <core>/modules/mod-naxxramas-core/docs/install/2026_10_13_00_ep_tower_lock_module_bind.sql`;
    - `--report agacc1_report.json`;

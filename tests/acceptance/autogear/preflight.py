@@ -14,45 +14,88 @@ from build_manifest import manifest_problems
 from db_identity import db_identity_problems, load_expected, probe
 from install_identity import build_id, install_identity_problems, port_problems
 
-TUPLE_NAME = re.compile(r"^(core|[a-z0-9][a-z0-9-]*)$")
-SHA = re.compile(r"^[0-9a-f]{40}$")
+TUPLE_NAME = re.compile(r"core|[a-z0-9][a-z0-9-]*")
+SHA = re.compile(r"[0-9a-f]{40}")
+# The exact acceptance tuple: Core plus four modules. No subset, no extra module (#80 7276118491).
+REQUIRED_COMPONENTS = ("core", "mod-playerbots", "mod-individual-progression", "mod-character-services",
+                       "mod-naxxramas-core")
+MODULES = tuple(name for name in REQUIRED_COMPONENTS if name != "core")
 
 
 def parse_expected_tuple(items):
-    """`name=full-sha` pairs; `core` is the Core tree, any other name a module under modules/."""
+    """Exactly the five REQUIRED_COMPONENTS as `name=<40 lowercase hex>`, each once (fullmatch grammar)."""
     expected = {}
     for item in items or []:
+        if not isinstance(item, str):
+            raise ValueError("--expect-tuple needs name=<40-hex sha>")
         name, sep, sha = item.partition("=")
-        if not sep or not TUPLE_NAME.match(name) or not SHA.match(sha) or name in expected:
+        if not sep or not TUPLE_NAME.fullmatch(name) or not SHA.fullmatch(sha) or name in expected:
             raise ValueError(f"--expect-tuple needs unique name=<40-hex sha>, got {item!r}")
         expected[name] = sha
+    if expected and set(expected) != set(REQUIRED_COMPONENTS):
+        missing = sorted(set(REQUIRED_COMPONENTS) - set(expected))
+        extra = sorted(set(expected) - set(REQUIRED_COMPONENTS))
+        raise ValueError(f"--expect-tuple must name exactly {', '.join(REQUIRED_COMPONENTS)} "
+                         f"(missing {missing}, unexpected {extra})")
     return expected
 
 
-def git_head(path):
+def git_head(path, exclude=()):
+    """(HEAD sha, dirty). Dirty counts tracked changes AND untracked files, except under `exclude` (the listed
+    module roots inside Core, which are checked as their own repositories).
+
+    Local state that hides changes from `git status` also counts as dirty (CS02 #52 7277491341): index entries
+    flagged skip-worktree or assume-unchanged, and untracked files hidden only by `.git/info/exclude` or
+    `core.excludesFile`, or by an untracked `.gitignore` (itself dirty). Untracked files are otherwise
+    listed with `.gitignore` rules only."""
+    git = ["git", "-C", str(path)]
+    pathspec = ["--", "."] + [f":(exclude){entry}" for entry in exclude]
     try:
-        out = subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD"], capture_output=True, text=True,
-                             check=True).stdout.strip()
-        dirty = subprocess.run(["git", "-C", str(path), "status", "--porcelain", "--untracked-files=no"],
-                               capture_output=True, text=True, check=True).stdout.strip()
+        out = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        changed = subprocess.run(git + ["status", "--porcelain", "--untracked-files=no"] + pathspec,
+                                 capture_output=True, text=True, check=True).stdout.strip()
+        untracked = subprocess.run(git + ["ls-files", "--others", "--exclude-per-directory=.gitignore"] + pathspec,
+                                   capture_output=True, text=True, check=True).stdout.strip()
+        flags = subprocess.run(git + ["ls-files", "-v"] + pathspec, capture_output=True, text=True,
+                               check=True).stdout.splitlines()
+        # `--exclude-per-directory` also reads UNcommitted .gitignore files, which can hide themselves and their
+        # siblings (CS02 #4). Any untracked .gitignore, listed with no exclude rules at all, is dirty.
+        local_ignores = subprocess.run(git + ["ls-files", "--others", "--", ":(glob)**/.gitignore"] + pathspec[2:],
+                                       capture_output=True, text=True, check=True).stdout.strip()
     except (subprocess.CalledProcessError, OSError):
         return None, None
-    return (out if SHA.match(out) else None), bool(dirty)
+    # `ls-files -v`: lower-case tag = assume-unchanged; "S" = skip-worktree. Either hides edits from status.
+    hidden = any(line[:1].islower() or line[:1] == "S" for line in flags)
+    return (out if SHA.fullmatch(out) else None), bool(changed or untracked or hidden or local_ignores)
 
 
-def tuple_report(source_dir, expected, head=git_head):
+def unlisted_modules(source_dir):
+    """Directories under modules/ that are not part of the tuple. Core's own tracked files there are not modules."""
+    root = Path(source_dir) / "modules"
+    if not root.is_dir():
+        return []
+    return sorted(entry.name for entry in root.iterdir() if entry.is_dir() and entry.name not in MODULES)
+
+
+def tuple_report(source_dir, expected, head=git_head, list_modules=unlisted_modules):
     """Observed HEAD per expected component; a component passes only on an exact clean match."""
     report, problems = {}, []
     for name, sha in expected.items():
-        path = Path(source_dir) if name == "core" else Path(source_dir) / "modules" / name
-        observed, dirty = head(path)
+        if name == "core":
+            path = Path(source_dir)
+            observed, dirty = head(path, tuple(f"modules/{module}" for module in MODULES))
+        else:
+            path = Path(source_dir) / "modules" / name
+            observed, dirty = head(path, ())
         report[name] = {"expected": sha, "observed": observed, "dirty": dirty}
         if observed is None:
             problems.append(f"{name}: no git checkout at {path}; tuple unverified")
         elif observed != sha:
             problems.append(f"{name}: HEAD {observed} is not expected {sha}")
         elif dirty:
-            problems.append(f"{name}: checkout has local changes")
+            problems.append(f"{name}: checkout has local changes or untracked files")
+    for extra in list_modules(source_dir):
+        problems.append(f"modules/{extra}: module not in the acceptance tuple")
     return report, problems
 
 

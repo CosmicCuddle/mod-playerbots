@@ -136,3 +136,18 @@ class DurabilityBoundsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Cs02DurabilityFixturesTest(unittest.TestCase):
+    """CS02 #52 7275794697 P13/P22."""
+
+    def test_p13_zero_item_outside_equipment_slots_refused(self):
+        snap, problems = durability_snapshot(BOT, EQUIPPED, TEMPLATES, INVENTORY + [(0, 24, 0, 5)])
+        self.assertIsNone(snap)
+        self.assertTrue(problems[0].startswith("inventory"))
+
+    def test_p22_equipped_bag_slots_19_to_22_are_not_equipment(self):
+        bags = [(0, 19, 300, 4500), (0, 20, 301, 4500), (0, 21, 302, 4500), (0, 22, 303, 4500)]
+        snap, problems = durability_snapshot(BOT, EQUIPPED, TEMPLATES, INVENTORY + bags)
+        self.assertEqual(problems, [])
+        self.assertEqual(snap, {100: (55, 60), 101: (70, 80)})
