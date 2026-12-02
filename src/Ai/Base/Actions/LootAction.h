@@ -46,6 +46,9 @@ public:
 
     bool Execute(Event event) override;
     static bool IsLootAllowed(uint32 itemid, PlayerbotAI* botAI);
+
+    // Scholomance's Viewing Room Key is reserved for manual player looting.
+    static constexpr bool IsPlayerReservedLoot(uint32 itemid) { return itemid == 13873; }
 };
 
 class ReleaseLootAction : public InventoryAction

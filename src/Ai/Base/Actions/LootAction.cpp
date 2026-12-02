@@ -440,6 +440,9 @@ bool StoreLootAction::Execute(Event event)
         if (lootslot_type != LOOT_SLOT_TYPE_ALLOW_LOOT && lootslot_type != LOOT_SLOT_TYPE_OWNER)
             continue;
 
+        if (IsPlayerReservedLoot(itemid))
+            continue;
+
         if (loot_type != LOOT_SKINNING && !IsLootAllowed(itemid, botAI))
             continue;
 
@@ -532,6 +535,9 @@ bool StoreLootAction::Execute(Event event)
 
 bool StoreLootAction::IsLootAllowed(uint32 itemid, PlayerbotAI* botAI)
 {
+    if (IsPlayerReservedLoot(itemid))
+        return false;
+
     AiObjectContext* context = botAI->GetAiObjectContext();
     LootStrategy* lootStrategy = AI_VALUE(LootStrategy*, "loot strategy");
 

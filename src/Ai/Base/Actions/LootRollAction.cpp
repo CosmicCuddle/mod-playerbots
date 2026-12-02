@@ -29,6 +29,13 @@ bool LootRollAction::Execute(Event /*event*/)
 
         ObjectGuid guid = roll->itemGUID;
         uint32 itemId = roll->itemid;
+        if (StoreLootAction::IsPlayerReservedLoot(itemId))
+        {
+            group->CountRollVote(bot->GetGUID(), guid, PASS);
+            voted = true;
+            continue;
+        }
+
         int32 randomProperty = 0;
         if (roll->itemRandomPropId)
             randomProperty = roll->itemRandomPropId;
@@ -118,6 +125,9 @@ bool LootRollAction::Execute(Event /*event*/)
 
 RollVote LootRollAction::CalculateRollVote(ItemTemplate const* proto, ItemUsage usage)
 {
+    if (StoreLootAction::IsPlayerReservedLoot(proto->ItemId))
+        return PASS;
+
     if (usage == ITEM_USAGE_NONE)
     {
         std::ostringstream out;

@@ -43,3 +43,14 @@ The Player destruction hook retires login and invitation generations as an idemp
 - **Live status:** DRAFT only, NOT MERGED and NOT DEPLOYED; F14/Paid OFF.
 - **Decision:** Claude F-5 finding in coordination Issue #13 and CS01 release-critical PB queue in Issue #51; the owner retained one combined gameplay acceptance after merge and Phase-B sync.
 - **Rollback:** keep PR #24/#26 unmerged, or revert this child route and restore the prior PB binary/source through an owner-approved deployment; no DB migration.
+
+
+## PB-LOOT-VIEWING-KEY-20261202 — reserve the Viewing Room Key for players
+
+- **Owner:** CosmicCuddle. **Component:** Playerbots.
+- **Parent:** isolated stable synchronisation candidate `4cfc4af55fd7e121c587eef571c984897b5f2222`; does not alter the tested baseline or AutoGear branches.
+- **Intent:** Playerbots must not automatically take the Viewing Room Key (item 13873, Rattlegore, Scholomance). Exact item ID reservation intentionally applies regardless of current bot map so a delayed roll cannot evade it. All other item IDs retain existing strategy. Applies to automatic corpse/other storage, normal rolls and master-triggered roll decisions; takes priority over always-loot/quest rules. Does not alter human looting, loot tables, explicit human master-loot assignment, existing inventory or door behavior.
+- **Paths:** `src/Ai/Base/Actions/LootAction.h`, `LootAction.cpp`, `LootRollAction.cpp`, `tests/viewing_room_key_source.test.js`, this register.
+- **Dependencies:** existing Core group/loot handlers; no SQL, config, DBC or client patch.
+- **Acceptance:** verify key left on corpse, human can retrieve after bot release, bot PASS if rolled, other loot unaffected, including all/always-loot mode and both human-controlled bots and RandomBots. Source contracts are not native or gameplay evidence. Check actual custom drop flags and loot permissions on private clone. Manual human assignment remains possible by design.
+- **Status:** isolated draft only; not compiled, merged or deployed. Rollback: omit/revert this child commit and retain already-tested synchronisation parent. No database change.
