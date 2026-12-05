@@ -4008,9 +4008,12 @@ static void DestroyObsoleteAmmo(Player* bot, ItemTemplate const* ammo)
 void PlayerbotFactory::InitAmmo()
 {
     uint8 const botClass = bot->getClass();
-    // An enrolled Hunter's entire legacy refill is deferred, including
-    // obsolete-item destruction, the 6000 target and level-based selection.
-    if (botClass == CLASS_HUNTER && botAI && botAI->IsPreparedAmmoMaintenanceSuppressed())
+    // Keep the claim for the entire refill, not just its initial check.
+    // Other classes and AI-less callers retain their independent legacy path.
+    PlayerbotPreparedAmmo::MaintenanceGate unrestricted;
+    auto claim = botClass == CLASS_HUNTER && botAI ? botAI->TryBeginLegacyAmmoMaintenance() :
+        unrestricted.TryBeginLegacy();
+    if (!claim)
         return;
     if (botClass != CLASS_HUNTER && botClass != CLASS_ROGUE && botClass != CLASS_WARRIOR)
         return;
