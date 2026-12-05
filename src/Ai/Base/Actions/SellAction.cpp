@@ -181,6 +181,18 @@ void SellAction::Sell(Item* item, bool force)
     uint32 itemId = item->GetEntry();
     ItemTemplate const* proto = item->GetTemplate();
 
+    // Bulk/vendor disposal must not remove the prepared Vanilla raid reserve.
+    // Hold the same admission claim as InitAmmo across the actual sell.
+    // Explicit item-link sales retain their existing command behavior.
+    PlayerbotPreparedAmmo::MaintenanceGate::Claim ammoClaim;
+    if (!force && bot->getClass() == CLASS_HUNTER && proto->Class == ITEM_CLASS_PROJECTILE &&
+        PlayerbotPreparedAmmo::IsVanillaRaidReserveItem(itemId))
+    {
+        ammoClaim = botAI->TryBeginLegacyAmmoMaintenance();
+        if (!ammoClaim)
+            return;
+    }
+
     uint32 keepRequirement = force ? 0 : GetQuestItemRequirement(itemId);
 
     if (!force && (proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_MISC ||
