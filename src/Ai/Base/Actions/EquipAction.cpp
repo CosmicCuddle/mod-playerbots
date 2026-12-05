@@ -22,12 +22,12 @@ bool EquipAction::Execute(Event event)
     return true;
 }
 
-void EquipAction::EquipItems(ItemIds ids)
+void EquipAction::EquipItems(ItemIds ids, bool automatic)
 {
     for (ItemIds::iterator i = ids.begin(); i != ids.end(); i++)
     {
         FindItemByIdVisitor visitor(*i);
-        EquipItem(&visitor);
+        EquipItem(&visitor, automatic);
     }
 }
 
@@ -54,15 +54,15 @@ uint8 EquipAction::GetSmallestBagSlot()
     return curBag;
 }
 
-void EquipAction::EquipItem(FindItemVisitor* visitor)
+void EquipAction::EquipItem(FindItemVisitor* visitor, bool automatic)
 {
     IterateItems(visitor);
     std::vector<Item*> items = visitor->GetResult();
     if (!items.empty())
-        EquipItem(*items.begin());
+        EquipItem(*items.begin(), automatic);
 }
 
-void EquipAction::EquipItem(Item* item)
+void EquipAction::EquipItem(Item* item, bool automatic)
 {
     uint8 bagIndex = item->GetBagSlot();
     uint8 slot = item->GetSlot();
@@ -73,6 +73,15 @@ void EquipAction::EquipItem(Item* item)
     // Handle ammunition separately
     if (invType == INVTYPE_AMMO)
     {
+        // A preparation owns ammunition choice; automatic gear scans
+        // must not override it. Explicit item-link equip remains available.
+        PlayerbotPreparedAmmo::MaintenanceGate::Claim ammoClaim;
+        if (automatic && bot->getClass() == CLASS_HUNTER)
+        {
+            ammoClaim = botAI->TryBeginLegacyAmmoMaintenance();
+            if (!ammoClaim)
+                return;
+        }
         bot->SetAmmo(itemId);
         std::ostringstream out;
         out << "equipping " << chat->FormatItem(itemProto);
@@ -404,13 +413,13 @@ bool EquipUpgradesPacketAction::Execute(Event event)
     }
 
     ItemIds items = SelectInventoryItemsToEquip();
-    EquipItems(items);
+    EquipItems(items, true);
     return true;
 }
 
 bool EquipUpgradeAction::Execute(Event /*event*/)
 {
     ItemIds items = SelectInventoryItemsToEquip();
-    EquipItems(items);
+    EquipItems(items, true);
     return true;
 }
