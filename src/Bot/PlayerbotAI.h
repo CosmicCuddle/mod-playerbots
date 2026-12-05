@@ -19,6 +19,7 @@
 #include "ObjectGuid.h"
 #include "PlayerbotAIBase.h"
 #include "PlayerbotAIConfig.h"
+#include "PreparedAmmoMaintenancePolicy.h"
 #include "PlayerbotSecurity.h"
 #include "PlayerbotTextMgr.h"
 #include "SpellAuras.h"
@@ -562,6 +563,16 @@ public:
     // Get the group leader or the master of the bot.
     // Checks if the bot is summoned an altbot of a player
     bool IsAltBot();
+    // Trusted module integration only; no chat or configuration entry point.
+    // This flag suppresses stock maintenance, not ordinary ammo use or gear upgrades.
+    void PublishPreparedAmmoMaintenanceScope(PlayerbotPreparedAmmo::Scope scope) noexcept
+    {
+        _preparedAmmoMaintenance.Publish(scope);
+    }
+    bool IsPreparedAmmoMaintenanceSuppressed() const noexcept
+    {
+        return _preparedAmmoMaintenance.Suppress();
+    }
     bool HasGameClientMaster();
     Player* GetGroupLeader();
     uint32 GetFixedBotNumber(uint32 maxNum = 100);
@@ -645,6 +656,7 @@ public:
     void AddTimedEvent(std::function<void()> callback, uint32 delayMs);
 
 private:
+    PlayerbotPreparedAmmo::MaintenanceGate _preparedAmmoMaintenance;
     static void _fillGearScoreData(Player* player, Item* item, std::vector<uint32>* gearScore, uint32& twoHandScore,
                                    bool mixed = false);
     bool IsTellAllowed(PlayerbotSecurityLevel securityLevel = PLAYERBOT_SECURITY_ALLOW_ALL);
