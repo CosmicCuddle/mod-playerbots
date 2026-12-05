@@ -110,6 +110,15 @@ bool SmartDestroyItemAction::DestroyUntilBagSpace(std::vector<uint32> const& ite
     // Ids, not Item*: one destroy frees every stack of an id, including later entries.
     for (uint32 const itemId : itemIds)
     {
+        // Smart destruction is automatic disposal, unlike an explicit item
+        // destruction command. Protect the raid reserve before visiting stacks.
+        PlayerbotPreparedAmmo::MaintenanceGate::Claim ammoClaim;
+        if (bot->getClass() == CLASS_HUNTER && PlayerbotPreparedAmmo::IsVanillaRaidReserveItem(itemId))
+        {
+            ammoClaim = botAI->TryBeginLegacyAmmoMaintenance();
+            if (!ammoClaim)
+                continue;
+        }
         FindItemByIdVisitor visitor(itemId);
         DestroyItem(&visitor);
 
