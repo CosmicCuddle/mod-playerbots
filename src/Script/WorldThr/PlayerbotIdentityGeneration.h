@@ -32,10 +32,12 @@ public:
         if (_nextLogin == std::numeric_limits<std::uint64_t>::max())
         {
             _logins.erase(key);
+            _ammoScope.erase(key);
             return 0;
         }
         std::uint64_t generation = _nextLogin++;
         _logins[key] = generation;
+        AdvanceAmmoScopeLocked(key);
         return generation;
     }
 
@@ -52,6 +54,24 @@ public:
         std::uint64_t const key = guid.GetRawValue();
         _logins.erase(key);
         _invitations.erase(key);
+        _ammoScope.erase(key);
+    }
+
+    // Independent from login and invitation epochs: do not invalidate
+    // unrelated queued guild/group work on a ranged weapon or scope change.
+    std::uint64_t CurrentAmmoScope(ObjectGuid guid) const
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        auto const it = _ammoScope.find(guid.GetRawValue());
+        return it == _ammoScope.end() ? 0 : it->second;
+    }
+
+    void InvalidateAmmoScope(ObjectGuid guid)
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        auto const key = guid.GetRawValue();
+        if (_logins.find(key) != _logins.end())
+            AdvanceAmmoScopeLocked(key);
     }
 
     std::uint64_t IssueInvitation(ObjectGuid guid)
@@ -79,9 +99,18 @@ public:
 
 private:
     PlayerbotIdentityGeneration() = default;
+    void AdvanceAmmoScopeLocked(std::uint64_t key)
+    {
+        if (_nextAmmoScope == std::numeric_limits<std::uint64_t>::max())
+            _ammoScope.erase(key);
+        else
+            _ammoScope[key] = _nextAmmoScope++;
+    }
     mutable std::mutex _mutex;
     std::unordered_map<std::uint64_t, std::uint64_t> _logins;
     std::unordered_map<std::uint64_t, std::uint64_t> _invitations;
+    std::unordered_map<std::uint64_t, std::uint64_t> _ammoScope;
+    std::uint64_t _nextAmmoScope = 1;
     std::uint64_t _nextLogin = 1;
     std::uint64_t _nextInvitation = 1;
 };
