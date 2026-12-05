@@ -79,6 +79,13 @@ namespace PlayerbotPreparedAmmo
         }
         std::shared_ptr<Control> const _control = std::make_shared<Control>(State::Unmanaged);
     };
+    // The Vanilla raid reserve catalogue: arrows and bullets, normal and premium.
+    // Bulk disposal is conservatively blocked for these four IDs while a
+    // preparation owns the gate. Consumption and explicit commands are separate.
+    constexpr bool IsVanillaRaidReserveItem(std::uint32_t itemId) noexcept
+    {
+        return itemId == 11285 || itemId == 11284 || itemId == 12654 || itemId == 13377;
+    }
     // Only the exact protected identities are subject to the reserve floor.
     // No capping of whole-stack operations; deny when the request is too large.
     constexpr bool AllowAutomaticRemoval(Scope scope, bool exactIdentity,
