@@ -565,9 +565,9 @@ public:
     bool IsAltBot();
     // Trusted module integration only; no chat or configuration entry point.
     // This flag suppresses stock maintenance, not ordinary ammo use or gear upgrades.
-    [[nodiscard]] bool TryPublishPreparedAmmoMaintenanceScope(PlayerbotPreparedAmmo::Scope scope) noexcept
+    [[nodiscard]] PlayerbotPreparedAmmo::MaintenanceGate::Claim TryReservePreparedAmmoMaintenance() noexcept
     {
-        return _preparedAmmoMaintenance.TryPublish(scope);
+        return _preparedAmmoMaintenance.TryReservePreparation();
     }
     [[nodiscard]] PlayerbotPreparedAmmo::MaintenanceGate::LegacyClaim TryBeginLegacyAmmoMaintenance() noexcept
     {
