@@ -26,39 +26,52 @@ int main()
             ++cases;
         }
     }
-    MaintenanceGate gate;
-    MaintenanceGate other;
+    MaintenanceGate gate, other;
     auto verify = [&](bool ok) { if (!ok) std::abort(); ++cases; };
     verify(!gate.Suppress());
-    verify(gate.TryPublish(Scope::Active));
-    verify(gate.Suppress());
-    verify(!other.Suppress());
-    verify(gate.TryPublish(Scope::Uncertain));
-    verify(gate.Suppress());
-    verify(gate.TryPublish(static_cast<Scope>(99)));
-    verify(gate.Suppress());
-    verify(gate.TryPublish(Scope::Unmanaged));
-    verify(!gate.Suppress());
-    // No reentrant refill or publication while a legacy claim lives.
     {
-        auto claim = gate.TryBeginLegacy();
-        verify(bool(claim));
+        auto reservation = gate.TryReservePreparation();
+        verify(bool(reservation));
         verify(gate.Suppress());
-        verify(!gate.TryPublish(Scope::Active));
-        verify(!gate.TryPublish(Scope::Unmanaged));
-        verify(!gate.TryBeginLegacy());
         verify(!other.Suppress());
+        verify(!gate.TryBeginLegacy());
+        verify(!gate.TryReservePreparation());
+        auto moved = std::move(reservation);
+        verify(!reservation);
+        reservation.Reset();
+        verify(gate.Suppress());
+        moved.Reset();
+        verify(!gate.Suppress());
+        auto next = gate.TryReservePreparation();
+        verify(bool(next));
+        moved.Reset();
+        verify(gate.Suppress());
     }
     verify(!gate.Suppress());
-    verify(gate.TryPublish(Scope::Active));
-    verify(!gate.TryBeginLegacy());
-    verify(gate.TryPublish(Scope::Unmanaged));
-    // Race publication against a legacy claim. Both cannot succeed while
-    // the claim remains live. Thread joins provide test-side synchronization.
+    {
+        auto legacy = gate.TryBeginLegacy();
+        verify(bool(legacy));
+        verify(!gate.TryBeginLegacy());
+        verify(!gate.TryReservePreparation());
+    }
+    verify(!gate.Suppress());
+    // Removing an AI does not invalidate the reservation's control block,
+    // or affect a new AI created for that character.
+    MaintenanceGate::Claim old;
+    {
+        MaintenanceGate retiring;
+        old = retiring.TryReservePreparation();
+        verify(bool(old));
+    }
+    auto replacement = other.TryReservePreparation();
+    old.Reset();
+    verify(other.Suppress());
+    replacement.Reset();
+    verify(!other.Suppress());
     for (unsigned i = 0; i < 2000; ++i)
     {
         std::atomic<bool> start{false}, finished{false};
-        bool began = false, published = false;
+        bool began = false;
         std::thread maintenance([&] {
             while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
             auto claim = gate.TryBeginLegacy();
@@ -66,12 +79,13 @@ int main()
             while (!finished.load(std::memory_order_acquire)) std::this_thread::yield();
         });
         start.store(true, std::memory_order_release);
-        published = gate.TryPublish(Scope::Active);
+        auto reservation = gate.TryReservePreparation();
         finished.store(true, std::memory_order_release);
         maintenance.join();
-        verify(began != published);
-        verify(gate.Suppress() == published);
-        verify(gate.TryPublish(Scope::Unmanaged));
+        verify(began != bool(reservation));
+        verify(gate.Suppress() == bool(reservation));
+        reservation.Reset();
+        verify(!gate.Suppress());
     }
     std::cout << cases << " checks passed\n";
 }
