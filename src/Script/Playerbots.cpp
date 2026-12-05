@@ -20,6 +20,7 @@
 #include "GlobalScript.h"
 #include "GuildTaskMgr.h"
 #include "GroupScript.h"
+#include "Group.h"
 #include "PlayerbotIdentityGeneration.h"
 #include "PlayerScript.h"
 #include "PlayerbotAIConfig.h"
