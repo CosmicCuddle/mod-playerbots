@@ -598,10 +598,9 @@ Playerbots.AltMaintenanceKeyring = 1
 #                         orange/legendary, artifact, heirloom)
 #   autogear match      - match the commanding player's average item level, computed over the slots the
 #                         player actually has filled so empty slots do not drag the target down
-#   autogear 200        - target a specific item level (clamped to AutoGearScoreLimit when that is non-zero).
-#                         Only positive whole numbers are accepted; negative or malformed values are rejected
+#   Manual item-level arguments are refused (including reset and BiS), even when the IP cap is disabled.
 #   autogear reset      - erase all equipped gear and regear from scratch (combinable: autogear reset green,
-#                         autogear reset 200, autogear reset match)
+#                         autogear reset match)
 #   autogear bis        - separate BiS command, see AutoGearBisCommand below
 # Default: 1 (enabled)
 Playerbots.AutoGearCommand = 1
@@ -613,8 +612,7 @@ Playerbots.AutoGearCommandAltBots = 1
 # If 1 (enabled) chat command: autogear bis, gives bots BiS gear from the playerbots_bis_gear table
 # whose item-level floor matches AutoGearScoreLimit (e.g. 290 = ICC, 245 = ToC,
 # 125 = Kara, 78 = MC). See the AutoGearScoreLimit comment below for the full list.
-# chat command: autogear bis x, (x must be positive integer) will give items based on value of x.
-# If x is bigger than AutoGearScoreLimit, bis wont be given, if lower it will match x when giving items.
+# BiS accepts no manually typed item level.
 # Commands falls back to autogear when no tier matches or the table is empty for the bot's class/spec.
 # Requires AutoGearQualityLimit = 4 and AutoGearCommand = 1.
 # BiS commands are also restricted to confirmed random bots.
@@ -640,7 +638,7 @@ Playerbots.AutoGearScoreLimit = 0
 
 # Optional Individual Progression cap for human-commanded autogear and BiS.
 # Disabled by default. When enabled, every autogear form (plain, reset, match,
-# quality, item level, bis, bis item level) gears the bot no higher than the
+# quality, bis) gears the bot no higher than the
 # commanding player's IP stage cap and the stricter AutoGearScoreLimit.
 # Unknown progression, an unknown bot population or a missing cap keeps the
 # current gear. Random bots move items above the cap into empty bag slots first
@@ -671,7 +669,7 @@ Playerbots.AutoGearScoreLimit = 0
 # (16 and 18 Nov 2026) match AutoGearSelectionCap.h. Stage 11 is disabled in
 # Individual Progression and stays 0, so it refuses.
 # EraEntryFloors and EraCeilings have Vanilla,TBC,Wrath entries in that order.
-# The existing AutoGearScoreLimit and lower requested ilvl remain restrictive.
+# The configured AutoGearScoreLimit remains restrictive.
 Playerbots.AutoGearIPCap.Enable = 0
 Playerbots.AutoGearIPCap.CompletionCaps = 66,78,78,83,83,83,88,92,125,125,141,0,156,226,226,245,258,284,284
 Playerbots.AutoGearIPCap.EraEntryFloors = 0,0,0
