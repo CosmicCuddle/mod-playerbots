@@ -25,5 +25,18 @@ int main()
             ++cases;
         }
     }
+    MaintenanceGate gate;
+    MaintenanceGate other;
+    auto verify = [&](bool ok) { if (!ok) std::abort(); ++cases; };
+    verify(!gate.Suppress());
+    gate.Publish(Scope::Active);
+    verify(gate.Suppress());
+    verify(!other.Suppress());
+    gate.Publish(Scope::Uncertain);
+    verify(gate.Suppress());
+    gate.Publish(static_cast<Scope>(99));
+    verify(gate.Suppress());
+    gate.Publish(Scope::Unmanaged);
+    verify(!gate.Suppress());
     std::cout << cases << " checks passed\n";
 }
