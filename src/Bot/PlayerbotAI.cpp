@@ -501,6 +501,13 @@ void PlayerbotAI::SetActionDuration(Action const* action)
 }
 
 // Helper function for UpdateAI to check group membership and handle removal if necessary
+void PlayerbotAI::SetMaster(Player* newMaster)
+{
+    if (master != newMaster && bot)
+        PlayerbotIdentityGeneration::Instance().InvalidateAmmoScope(bot->GetGUID());
+    master = newMaster;
+}
+
 void PlayerbotAI::UpdateAIGroupMaster()
 {
     if (!bot)
@@ -538,7 +545,6 @@ void PlayerbotAI::UpdateAIGroupMaster()
         Player* newMaster = FindNewMaster();
         if (newMaster)
         {
-            master = newMaster;
             botAI->SetMaster(newMaster);
             botAI->ResetStrategies();
 
