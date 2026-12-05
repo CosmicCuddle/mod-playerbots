@@ -142,7 +142,10 @@ public:
         PLAYERHOOK_CAN_PLAYER_USE_GUILD_CHAT,
         PLAYERHOOK_CAN_PLAYER_USE_CHANNEL_CHAT,
         PLAYERHOOK_ON_GIVE_EXP,
-        PLAYERHOOK_ON_BEFORE_TELEPORT
+        PLAYERHOOK_ON_BEFORE_TELEPORT,
+        PLAYERHOOK_ON_MAP_CHANGED,
+        PLAYERHOOK_ON_PLAYER_JUST_DIED,
+        PLAYERHOOK_ON_AFTER_SET_VISIBLE_ITEM_SLOT
     }) {}
 
     void OnPlayerLogin(Player* player) override
@@ -203,9 +206,12 @@ public:
             alreadySignedByAccount = false;
     }
 
-    bool OnPlayerBeforeTeleport(Player* /*player*/, uint32 /*mapid*/, float /*x*/, float /*y*/, float /*z*/,
+    bool OnPlayerBeforeTeleport(Player* player, uint32 /*mapid*/, float /*x*/, float /*y*/, float /*z*/,
                                 float /*orientation*/, uint32 /*options*/, Unit* /*target*/) override
     {
+        if (player)
+            PlayerbotIdentityGeneration::Instance().InvalidateAmmoScope(player->GetGUID());
+
         /* for now commmented out until proven its actually required
         * havent seen any proof CleanVisibilityReferences() is needed
 
@@ -247,6 +253,24 @@ public:
         */
 
         return true;
+    }
+
+    void OnPlayerMapChanged(Player* player) override
+    {
+        if (player)
+            PlayerbotIdentityGeneration::Instance().InvalidateAmmoScope(player->GetGUID());
+    }
+
+    void OnPlayerJustDied(Player* player) override
+    {
+        if (player)
+            PlayerbotIdentityGeneration::Instance().InvalidateAmmoScope(player->GetGUID());
+    }
+
+    void OnPlayerAfterSetVisibleItemSlot(Player* player, uint8 slot, Item* /*item*/) override
+    {
+        if (player && slot == EQUIPMENT_SLOT_RANGED)
+            PlayerbotIdentityGeneration::Instance().InvalidateAmmoScope(player->GetGUID());
     }
 
     void OnPlayerAfterUpdate(Player* player, uint32 diff) override
@@ -396,11 +420,43 @@ public:
 class PlayerbotsGroupScript : public GroupScript
 {
 public:
-    PlayerbotsGroupScript() : GroupScript("PlayerbotsGroupScript", {GROUPHOOK_ON_INVITE_MEMBER}) {}
+    PlayerbotsGroupScript() : GroupScript("PlayerbotsGroupScript", {
+        GROUPHOOK_ON_INVITE_MEMBER, GROUPHOOK_ON_ADD_MEMBER, GROUPHOOK_ON_REMOVE_MEMBER,
+        GROUPHOOK_ON_CHANGE_LEADER, GROUPHOOK_ON_DISBAND
+    }) {}
+
+    void OnAddMember(Group* /*group*/, ObjectGuid guid) override
+    {
+        PlayerbotIdentityGeneration::Instance().InvalidateAmmoScope(guid);
+    }
+
+    void OnRemoveMember(Group* /*group*/, ObjectGuid guid, RemoveMethod /*method*/,
+        ObjectGuid /*kicker*/, char const* /*reason*/) override
+    {
+        PlayerbotIdentityGeneration::Instance().InvalidateAmmoScope(guid);
+    }
+
+    void OnChangeLeader(Group* group, ObjectGuid /*newLeaderGuid*/, ObjectGuid /*oldLeaderGuid*/) override
+    {
+        InvalidateGroupAmmoScope(group);
+    }
+
+    void OnDisband(Group* group) override
+    {
+        InvalidateGroupAmmoScope(group);
+    }
 
     void OnInviteMember(Group* /*group*/, ObjectGuid guid) override
     {
         PlayerbotIdentityGeneration::Instance().IssueInvitation(guid);
+    }
+
+private:
+    static void InvalidateGroupAmmoScope(Group* group)
+    {
+        if (group)
+            for (auto const& member : group->GetMemberSlots())
+                PlayerbotIdentityGeneration::Instance().InvalidateAmmoScope(member.guid);
     }
 };
 
