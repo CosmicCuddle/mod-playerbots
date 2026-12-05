@@ -565,13 +565,13 @@ public:
     bool IsAltBot();
     // Trusted module integration only; no chat or configuration entry point.
     // This flag suppresses stock maintenance, not ordinary ammo use or gear upgrades.
-    void PublishPreparedAmmoMaintenanceScope(PlayerbotPreparedAmmo::Scope scope) noexcept
+    [[nodiscard]] bool TryPublishPreparedAmmoMaintenanceScope(PlayerbotPreparedAmmo::Scope scope) noexcept
     {
-        _preparedAmmoMaintenance.Publish(scope);
+        return _preparedAmmoMaintenance.TryPublish(scope);
     }
-    bool IsPreparedAmmoMaintenanceSuppressed() const noexcept
+    [[nodiscard]] PlayerbotPreparedAmmo::MaintenanceGate::LegacyClaim TryBeginLegacyAmmoMaintenance() noexcept
     {
-        return _preparedAmmoMaintenance.Suppress();
+        return _preparedAmmoMaintenance.TryBeginLegacy();
     }
     bool HasGameClientMaster();
     Player* GetGroupLeader();
