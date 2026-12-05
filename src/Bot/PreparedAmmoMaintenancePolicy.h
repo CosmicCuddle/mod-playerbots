@@ -1,6 +1,8 @@
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <memory>
+#include <utility>
 namespace PlayerbotPreparedAmmo
 {
     enum class Scope { Unmanaged, Active, Uncertain };
@@ -16,55 +18,66 @@ namespace PlayerbotPreparedAmmo
             default: return Decision::Defer;
         }
     }
-    // Native object lifetime and authenticated enrollment remain caller responsibilities.
-    // A nonblocking claim prevents publication racing an already-running legacy refill.
+    // Only one live claim owns the state. Claims retain the atomic control
+    // block, not a Player, AI, session or group pointer. A retired AI's
+    // claim cannot unlock a replacement AI's independent control block.
     class MaintenanceGate
     {
-        enum class State { Unmanaged, Active, Uncertain, LegacyRunning };
+        enum class State { Unmanaged, Prepared, LegacyRunning };
+        using Control = std::atomic<State>;
     public:
-        class LegacyClaim
+        class Claim
         {
         public:
-            LegacyClaim(LegacyClaim const&) = delete;
-            LegacyClaim& operator=(LegacyClaim const&) = delete;
-            LegacyClaim(LegacyClaim&&) = delete;
-            LegacyClaim& operator=(LegacyClaim&&) = delete;
-            ~LegacyClaim()
+            Claim() noexcept = default;
+            Claim(Claim const&) = delete;
+            Claim& operator=(Claim const&) = delete;
+            Claim(Claim&& other) noexcept = default;
+            Claim& operator=(Claim&& other) noexcept
             {
-                if (_gate)
-                    _gate->_state.store(State::Unmanaged, std::memory_order_release);
+                if (this != &other)
+                {
+                    Reset();
+                    _control = std::move(other._control);
+                }
+                return *this;
             }
-            explicit operator bool() const noexcept { return _gate != nullptr; }
+            ~Claim() { Reset(); }
+            explicit operator bool() const noexcept { return bool(_control); }
+            void Reset() noexcept
+            {
+                if (_control)
+                {
+                    _control->store(State::Unmanaged, std::memory_order_release);
+                    _control.reset();
+                }
+            }
         private:
             friend class MaintenanceGate;
-            explicit LegacyClaim(MaintenanceGate* gate) noexcept : _gate(gate) {}
-            MaintenanceGate* _gate;
+            explicit Claim(std::shared_ptr<Control> control) noexcept : _control(std::move(control)) {}
+            std::shared_ptr<Control> _control;
         };
+        using LegacyClaim = Claim;
 
-        [[nodiscard]] LegacyClaim TryBeginLegacy() noexcept
-        {
-            State expected = State::Unmanaged;
-            return LegacyClaim(_state.compare_exchange_strong(expected, State::LegacyRunning,
-                std::memory_order_acq_rel, std::memory_order_acquire) ? this : nullptr);
-        }
-        // A false result must defer preparation BEFORE any grant or selection.
-        // This does not by itself authenticate a caller or authorize inventory writes.
-        [[nodiscard]] bool TryPublish(Scope scope) noexcept
-        {
-            State const next = scope == Scope::Unmanaged ? State::Unmanaged :
-                scope == Scope::Active ? State::Active : State::Uncertain;
-            State expected = _state.load(std::memory_order_acquire);
-            if (expected == State::LegacyRunning)
-                return false;
-            return _state.compare_exchange_strong(expected, next,
-                std::memory_order_acq_rel, std::memory_order_acquire);
-        }
+        MaintenanceGate() = default;
+        MaintenanceGate(MaintenanceGate const&) = delete;
+        MaintenanceGate& operator=(MaintenanceGate const&) = delete;
+        [[nodiscard]] Claim TryBeginLegacy() noexcept { return TryClaim(State::LegacyRunning); }
+        // Reserve before granting any prepared ammo. Failure defers the
+        // command's ammo component. Only this claim may release its state.
+        [[nodiscard]] Claim TryReservePreparation() noexcept { return TryClaim(State::Prepared); }
         bool Suppress() const noexcept
         {
-            return _state.load(std::memory_order_acquire) != State::Unmanaged;
+            return _control->load(std::memory_order_acquire) != State::Unmanaged;
         }
     private:
-        std::atomic<State> _state{State::Unmanaged};
+        [[nodiscard]] Claim TryClaim(State next) noexcept
+        {
+            State expected = State::Unmanaged;
+            return _control->compare_exchange_strong(expected, next,
+                std::memory_order_acq_rel, std::memory_order_acquire) ? Claim(_control) : Claim{};
+        }
+        std::shared_ptr<Control> const _control = std::make_shared<Control>(State::Unmanaged);
     };
     // Only the exact protected identities are subject to the reserve floor.
     // No capping of whole-stack operations; deny when the request is too large.
