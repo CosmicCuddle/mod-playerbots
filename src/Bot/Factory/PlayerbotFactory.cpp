@@ -4008,13 +4008,15 @@ static void DestroyObsoleteAmmo(Player* bot, ItemTemplate const* ammo)
 void PlayerbotFactory::InitAmmo()
 {
     uint8 const botClass = bot->getClass();
-    // Keep the claim for the entire refill, not just its initial check.
-    // Other classes and AI-less callers retain their independent legacy path.
-    PlayerbotPreparedAmmo::MaintenanceGate unrestricted;
-    auto claim = botClass == CLASS_HUNTER && botAI ? botAI->TryBeginLegacyAmmoMaintenance() :
-        unrestricted.TryBeginLegacy();
-    if (!claim)
-        return;
+    // Keep the claim for the entire refill. Other classes and AI-less
+    // callers retain their legacy path without allocating a temporary gate.
+    PlayerbotPreparedAmmo::MaintenanceGate::Claim claim;
+    if (botClass == CLASS_HUNTER && botAI)
+    {
+        claim = botAI->TryBeginLegacyAmmoMaintenance();
+        if (!claim)
+            return;
+    }
     if (botClass != CLASS_HUNTER && botClass != CLASS_ROGUE && botClass != CLASS_WARRIOR)
         return;
 
