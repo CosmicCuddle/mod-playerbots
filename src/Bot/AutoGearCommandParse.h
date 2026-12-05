@@ -8,6 +8,7 @@
 #define PLAYERBOTS_AUTOGEAR_COMMAND_PARSE_H
 
 #include "AutoGearCommandEligibility.h"
+#include "AutoGearArgumentPolicy.h"
 #include <cstdint>
 #include <string_view>
 
@@ -230,6 +231,11 @@ namespace PlayerbotsAutoGearSelection
         CommandDecision decision;
         decision.featureOn = request.featureOn;
         decision.bis = request.bis;
+        if (!AllowsAutoGearCommandArgument(request.text, request.bis))
+        {
+            decision.rejected = true;
+            return decision;
+        }
         std::string_view text = Trim(request.text);
         bool reset = false;
         if (!request.bis && (Equals(text, "reset") || (text.size() > 6 && text.substr(0, 6) == "reset ")))
