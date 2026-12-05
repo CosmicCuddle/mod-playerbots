@@ -36,6 +36,7 @@
 #include "Player.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotGuildMgr.h"
+#include "PlayerbotIdentityGeneration.h"
 #include "PlayerbotOperations.h"
 #include "PlayerbotMgr.h"
 #include "PlayerbotTextMgr.h"
