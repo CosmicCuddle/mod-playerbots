@@ -16,23 +16,55 @@ namespace PlayerbotPreparedAmmo
             default: return Decision::Defer;
         }
     }
-    // Value-only, per-AI suppression state. No native object or callback is
-    // retained. Publishing Active/Uncertain is not a grant or selection
-    // authorization. The owner integration must establish and revoke scope;
-    // default Unmanaged preserves the old behavior until it is connected.
+    // Native object lifetime and authenticated enrollment remain caller responsibilities.
+    // A nonblocking claim prevents publication racing an already-running legacy refill.
     class MaintenanceGate
     {
+        enum class State { Unmanaged, Active, Uncertain, LegacyRunning };
     public:
-        void Publish(Scope scope) noexcept
+        class LegacyClaim
         {
-            _scope.store(scope, std::memory_order_release);
+        public:
+            LegacyClaim(LegacyClaim const&) = delete;
+            LegacyClaim& operator=(LegacyClaim const&) = delete;
+            LegacyClaim(LegacyClaim&&) = delete;
+            LegacyClaim& operator=(LegacyClaim&&) = delete;
+            ~LegacyClaim()
+            {
+                if (_gate)
+                    _gate->_state.store(State::Unmanaged, std::memory_order_release);
+            }
+            explicit operator bool() const noexcept { return _gate != nullptr; }
+        private:
+            friend class MaintenanceGate;
+            explicit LegacyClaim(MaintenanceGate* gate) noexcept : _gate(gate) {}
+            MaintenanceGate* _gate;
+        };
+
+        [[nodiscard]] LegacyClaim TryBeginLegacy() noexcept
+        {
+            State expected = State::Unmanaged;
+            return LegacyClaim(_state.compare_exchange_strong(expected, State::LegacyRunning,
+                std::memory_order_acq_rel, std::memory_order_acquire) ? this : nullptr);
+        }
+        // A false result must defer preparation BEFORE any grant or selection.
+        // This does not by itself authenticate a caller or authorize inventory writes.
+        [[nodiscard]] bool TryPublish(Scope scope) noexcept
+        {
+            State const next = scope == Scope::Unmanaged ? State::Unmanaged :
+                scope == Scope::Active ? State::Active : State::Uncertain;
+            State expected = _state.load(std::memory_order_acquire);
+            if (expected == State::LegacyRunning)
+                return false;
+            return _state.compare_exchange_strong(expected, next,
+                std::memory_order_acq_rel, std::memory_order_acquire);
         }
         bool Suppress() const noexcept
         {
-            return InitAmmoDecision(_scope.load(std::memory_order_acquire)) != Decision::Legacy;
+            return _state.load(std::memory_order_acquire) != State::Unmanaged;
         }
     private:
-        std::atomic<Scope> _scope{Scope::Unmanaged};
+        std::atomic<State> _state{State::Unmanaged};
     };
     // Only the exact protected identities are subject to the reserve floor.
     // No capping of whole-stack operations; deny when the request is too large.
