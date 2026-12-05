@@ -119,7 +119,7 @@ int main()
     post.commandingSenderSlots = senderSlots;
     post.masterSampleVerified = true;
     post.masterSlots = masterSlots;
-    char const* normal[] = {"", "reset", "green", "200"};
+    char const* normal[] = {"", "reset", "green"};
     for (char const* text : normal)
     {
         post.text = text;
@@ -133,7 +133,7 @@ int main()
     post.text = "";
     ok = Check(ResolveAutoGearRoute(post, ScoreOf).cap == 78, "bis at the first post-level stage uses the stage") && ok;
     post.text = "50";
-    ok = Check(ResolveAutoGearRoute(post, ScoreOf).cap == 50, "bis numeric can only lower the stage cap") && ok;
+    ok = Check(ResolveAutoGearRoute(post, ScoreOf).rejected, "bis numeric is refused") && ok;
     post.bis = false;
     post.text = "match";
     RouteDecision const matched = ResolveAutoGearRoute(post, ScoreOf);

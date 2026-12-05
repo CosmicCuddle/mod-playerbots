@@ -134,6 +134,12 @@ namespace PlayerbotsAutoGearSelection
             PreserveDecision(decision);
             return decision;
         }
+        if (!AllowsAutoGearCommandArgument(request.text, request.bis))
+        {
+            decision.rejected = true;
+            PreserveDecision(decision);
+            return decision;
+        }
         if (!request.commandEnabled)
         {
             decision.rejected = true;

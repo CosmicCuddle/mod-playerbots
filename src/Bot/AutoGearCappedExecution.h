@@ -88,7 +88,7 @@ constexpr bool IsBisForm(CommandForm form) { return form == CommandForm::Bis || 
 constexpr Plan PlanExecution(PlanInput const& in)
 {
     Plan plan;
-    if (in.routeRejected)
+    if (in.routeRejected || in.form == CommandForm::Numeric || in.form == CommandForm::BisNumeric)
     {
         plan.refusal = Refusal::Rejected;
         return plan;
