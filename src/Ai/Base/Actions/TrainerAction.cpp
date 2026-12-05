@@ -353,6 +353,11 @@ static bool PreserveAutoGearPlan(Player* bot, PlayerbotAI* botAI, Event const& e
 
 bool BisGearAction::Execute(Event event)
 {
+    if (!PlayerbotsAutoGearSelection::AllowsAutoGearCommandArgument(event.getParam(), true))
+    {
+        botAI->TellError("Use autogear bis without an item level.");
+        return false;
+    }
     if (!sPlayerbotAIConfig.AutoGearBisCommand)
     {
         botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
@@ -398,45 +403,6 @@ bool BisGearAction::Execute(Event event)
         ? static_cast<uint16>(std::min<uint32>(hardCap, std::numeric_limits<uint16>::max()))
         : static_cast<uint16>(sPlayerbotAIConfig.AutoGearScoreLimit);
 
-    // Optional explicit ilvl override: `/p autogear bis 55`.
-    // Garbage or out-of-range args are hard-rejected: no autogear fallback, no gear change.
-    std::string const param = event.getParam();
-    if (!param.empty())
-    {
-        unsigned long parsed = 0;
-        size_t pos = 0;
-        bool valid = false;
-        try
-        {
-            parsed = std::stoul(param, &pos);
-            valid = (parsed > 0 && pos == param.size() && parsed <= 0xFFFFu);
-        }
-        catch (...)
-        {
-            valid = false;
-        }
-
-        if (!valid)
-        {
-            std::map<std::string, std::string> phs;
-            phs["%param"] = param;
-            botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                "bis_invalid_arg_error",
-                "Invalid BiS ilvl argument '%param'. Use a positive integer.", phs));
-            return false;
-        }
-        if (hardCap ? parsed > ilvl : parsed > static_cast<unsigned long>(sPlayerbotAIConfig.AutoGearScoreLimit))
-        {
-            std::map<std::string, std::string> phs;
-            phs["%requested"] = std::to_string(parsed);
-            phs["%limit"] = std::to_string(hardCap ? ilvl : sPlayerbotAIConfig.AutoGearScoreLimit);
-            botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                "bis_arg_above_limit_error",
-                "BiS ilvl %requested exceeds AutoGearScoreLimit %limit, refusing", phs));
-            return false;
-        }
-        ilvl = static_cast<uint16>(parsed);
-    }
     uint32 const itemCap = hardCap ? ilvl : 0;
     uint8 cls = bot->getClass();
     uint8 tab = AiFactory::GetPlayerSpecTab(bot);
@@ -1150,6 +1116,11 @@ bool RunPB59AutoGearWorldPlan(Player* bot, PlayerbotAI* ai, Player* sender, std:
     if (!sPlayerbotAIConfig.AutoGearIPCapEnable || !bot || !ai || !sender ||
         !bot->IsInWorld() || !sender->IsInWorld() || !bot->GetSession() || !sender->GetSession())
         return false;
+    if (!PlayerbotsAutoGearSelection::AllowsAutoGearCommandArgument(argument, bis))
+    {
+        ai->Whisper("Manual AutoGear item levels are disabled. Use autogear or autogear bis.", sender->GetName());
+        return false;
+    }
     // One AutoGear command per bot at a time (Grok F3): a script hook inside a running command could
     // otherwise start a nested one for the same bot. The command runs on the world thread.
     thread_local std::unordered_set<uint64> running;
@@ -1310,6 +1281,11 @@ bool RunPB59AutoGearWorldPlan(Player* bot, PlayerbotAI* ai, Player* sender, std:
 
 bool AutoGearAction::Execute(Event event)
 {
+    if (!PlayerbotsAutoGearSelection::AllowsAutoGearCommandArgument(event.getParam(), false))
+    {
+        botAI->TellError("Manual AutoGear item levels are disabled. Use autogear or autogear bis.");
+        return false;
+    }
     if (!sPlayerbotAIConfig.AutoGearCommand)
     {
         botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
@@ -1352,7 +1328,7 @@ bool AutoGearAction::Execute(Event event)
         param = param.substr(first, param.find_last_not_of(" \t") - first + 1);
 
     // 'reset' erases all equipped gear and regears from scratch instead of upgrading incrementally.
-    // It can be combined with a quality/ilvl argument: 'autogear reset green', 'autogear reset 200'.
+    // It can be combined with a quality word: 'autogear reset green'.
     bool reset = false;
     if (param == "reset" || param.rfind("reset ", 0) == 0)
     {
@@ -1409,46 +1385,8 @@ bool AutoGearAction::Execute(Event event)
         }
         else
         {
-            // Handle negative numbers, garbage, and numbers that are too large to fit in a uint32.
-            constexpr size_t MAX_ILVL_DIGITS = 5;
-            bool const digitsOnly = !param.empty() && param.size() <= MAX_ILVL_DIGITS &&
-                                    param.find_first_not_of("0123456789") == std::string::npos;
-            uint32 const requestedIlvl = digitsOnly ? static_cast<uint32>(std::stoul(param)) : 0;
-
-            if (!requestedIlvl)
-            {
-                std::map<std::string, std::string> phs;
-                phs["%param"] = param;
-                botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                    "autogear_invalid_arg_error",
-                    "Unknown autogear option '%param'. Use bis, reset, match, a quality "
-                    "(white, green, blue, purple, orange) or a positive item level number.",
-                    phs));
-                return false;
-            }
-
-            if (requestedIlvl <= ITEM_QUALITY_LEGENDARY)
-            {
-                std::map<std::string, std::string> phs;
-                phs["%param"] = param;
-                botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                    "autogear_quality_as_number_error",
-                    "'%param' looks like a quality. Numbers are item levels (e.g. 200); use a colour word "
-                    "for quality: white, green, blue, purple, orange.",
-                    phs));
-                return false;
-            }
-
-            ilvl = (ilvlCap == 0) ? requestedIlvl : std::min(requestedIlvl, ilvlCap);
-            if (ilvlCap != 0 && requestedIlvl > ilvlCap)
-            {
-                std::map<std::string, std::string> phs;
-                phs["%limit"] = std::to_string(ilvlCap);
-                phs["%requested"] = std::to_string(requestedIlvl);
-                botAI->TellMaster(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                    "autogear_ilvl_capped_msg",
-                    "Config caps item level at %limit, gearing to that instead of %requested.", phs));
-            }
+            botAI->TellError("Unknown AutoGear option. Use bis, reset, match or a quality word.");
+            return false;
         }
     }
 
