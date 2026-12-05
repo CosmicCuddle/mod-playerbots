@@ -69,13 +69,13 @@ int main()
     ok = Check(ParseCommand(match).legacyIlvl == 65, "feature off match is clamped by config") && ok;
 
     ParseRequest offNumeric = Base(false, false, "200");
-    ok = Check(ParseCommand(offNumeric).legacyUnchanged && ParseCommand(offNumeric).legacyIlvl == 200,
-            "feature off numeric is not stage capped") &&
+    ok = Check(ParseCommand(offNumeric).rejected && ParseCommand(offNumeric).preserve,
+            "feature off numeric refused") &&
          ok;
     ParseRequest onNumeric = offNumeric;
     onNumeric.featureOn = true;
-    ok = Check(!ParseCommand(onNumeric).legacyUnchanged && ParseCommand(onNumeric).cap.cap == 66,
-            "feature on numeric uses the stage cap") &&
+    ok = Check(ParseCommand(onNumeric).rejected && ParseCommand(onNumeric).preserve,
+            "feature on numeric refused") &&
          ok;
 
     ParseRequest resetQuality = Base(false, false, "reset green");
@@ -84,9 +84,8 @@ int main()
             "reset plus quality") &&
          ok;
     ParseRequest resetNumber = Base(false, false, "reset 200");
-    ok = Check(ParseCommand(resetNumber).reset && ParseCommand(resetNumber).argument == ArgKind::Numeric &&
-               ParseCommand(resetNumber).legacyIlvl == 200,
-            "reset plus numeric") &&
+    ok = Check(ParseCommand(resetNumber).rejected && ParseCommand(resetNumber).preserve,
+            "reset plus numeric refused") &&
          ok;
     ParseRequest resetMatch = Base(false, false, "reset match");
     resetMatch.evidence.masterOccupied = occupied;
@@ -106,8 +105,8 @@ int main()
          ok;
     ParseRequest bisNumber = Base(false, true, "55");
     bisNumber.qualityLimit = 4;
-    ok = Check(ParseCommand(bisNumber).argument == ArgKind::Numeric && ParseCommand(bisNumber).legacyIlvl == 55,
-            "bis numeric") &&
+    ok = Check(ParseCommand(bisNumber).rejected && ParseCommand(bisNumber).preserve,
+            "bis numeric refused") &&
          ok;
     ok = Check(ParseCommand(Base(false, true, "0")).rejected, "bis zero is rejected") && ok;
     ok = Check(ParseCommand(Base(false, true, "green")).rejected, "bis quality word is rejected") && ok;
