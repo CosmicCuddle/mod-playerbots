@@ -798,8 +798,8 @@ namespace
             {
                 ItemTemplate const* proto = sObjectMgr->GetItemTemplate(entry);
                 // Reputation is never granted here; an item the bot cannot use keeps the factory pick.
-                if (slot >= EQUIPMENT_SLOT_END || !proto ||
-                    !PlayerbotsAutoGearCap::AllowsRawItemLevel(proto->ItemLevel, cap) ||
+                if (!proto ||
+                    !PlayerbotsAutoGearExec::AllowsBisCandidate(slot, proto->ItemLevel, proto->Quality, cap, _quality) ||
                     (_sources && !_sources->Allows(entry)) || _bot->CanUseItem(proto) != EQUIP_ERR_OK)
                     continue;
                 Item* current = _bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);

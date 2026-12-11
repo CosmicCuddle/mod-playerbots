@@ -43,6 +43,7 @@ struct Candidate
 {
     std::uint32_t entry;
     std::uint32_t itemLevel;
+    std::uint32_t quality = PlayerbotsAutoGearSelection::QualityEpic;
 };
 
 constexpr std::uint8_t SlotOffHand = 16;
@@ -103,6 +104,7 @@ public:
     int factoryRuns = 0;
     bool lastIncremental = true;
     std::uint32_t lastFactoryCap = 0;
+    std::uint32_t lastFactoryQuality = 0;
     int bisRuns = 0;
     int finisherRuns = 0;
     int destroyed = 0;
@@ -261,11 +263,12 @@ public:
         return StripResult::Refused;
     }
 
-    bool RunFactory(std::uint32_t /*quality*/, std::uint32_t cap, bool incremental)
+    bool RunFactory(std::uint32_t quality, std::uint32_t cap, bool incremental)
     {
         ++factoryRuns;
         lastIncremental = incremental;
         lastFactoryCap = cap;
+        lastFactoryQuality = quality;
         if (factoryMailsOriginal)
             for (std::uint64_t guid : originals)
                 if (Remove(guid))
@@ -298,7 +301,8 @@ public:
         ++bisRuns;
         for (auto const& [slot, candidate] : bisTable)
         {
-            if (candidate.itemLevel > cap || equipped[slot].entry == candidate.entry)
+            if (!AllowsBisCandidate(slot, candidate.itemLevel, candidate.quality, cap, lastFactoryQuality) ||
+                equipped.at(slot).entry == candidate.entry)
                 continue;
             ItemFact const previous = equipped[slot];
             if (previous.guid)
@@ -801,17 +805,31 @@ void TestFailureInjection()
         Run const run = Execute(facts, inventory);
         Check(run.outcome.ran && inventory.equipped[0].entry == 101, "failed BiS equip restores the factory pick");
     }
-    // BiS row above the cap is skipped.
+    // BiS rows outside the command limits or combat slots leave equipment alone.
     {
         FakeInventory inventory = StandardInventory();
         inventory.catalog = {{101, 50}};
         inventory.bisTable[0] = {777, 79};
         inventory.bisTable[4] = {778, 78};
+        inventory.bisTable[1] = {779, 78, PlayerbotsAutoGearSelection::QualityLegendary};
+        inventory.bisTable[SlotBody] = {780, 78};
+        inventory.bisTable[SlotTabard] = {781, 78};
+        inventory.bisTable[EquipmentSlots] = {782, 78};
+        inventory.Equip(SlotBody, 783, 1);
+        inventory.Equip(SlotTabard, 784, 1);
+        std::uint64_t const shirt = inventory.equipped[SlotBody].guid;
+        std::uint64_t const tabard = inventory.equipped[SlotTabard].guid;
         CommandFacts facts = MaxLevelSender(1);
         facts.bis = true;
         Run const run = Execute(facts, inventory);
         Check(run.outcome.ran && inventory.equipped[0].entry == 101 && inventory.equipped[4].entry == 778,
-              "BiS rows above the cap never equip");
+              "BiS rows at the item-level and quality ceilings equip while over-level rows keep the factory pick");
+        Check(inventory.equipped[1].entry == 101, "over-quality BiS rows keep the factory pick");
+        Check(inventory.equipped[SlotBody].guid == shirt && inventory.equipped[SlotTabard].guid == tabard,
+              "cosmetic BiS rows leave the original shirt and tabard equipped");
+        Check(!AllowsBisCandidate(EquipmentSlots, 78, PlayerbotsAutoGearSelection::QualityEpic,
+                                  run.resolved.plan.cap, run.resolved.plan.quality),
+              "out-of-range BiS slots are rejected before looking up equipment");
     }
 }
 

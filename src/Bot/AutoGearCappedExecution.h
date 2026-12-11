@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "AutoGearCommandEligibility.h"
+#include "AutoGearProgressionCap.h"
 #include "AutoGearRndbotTierSync.h"
 
 // Executes a verified, progression-capped AutoGear command. The orchestration is a template over an
@@ -156,6 +157,12 @@ struct Outcome
 constexpr bool IsCombatSlot(std::uint8_t slot)
 {
     return slot < EquipmentSlots && slot != SlotBody && slot != SlotTabard;
+}
+
+constexpr bool AllowsBisCandidate(std::uint8_t slot, std::uint32_t itemLevel, std::uint32_t quality,
+                                  std::uint32_t cap, std::uint32_t qualityLimit)
+{
+    return IsCombatSlot(slot) && PlayerbotsAutoGearCap::AllowsRawItemLevel(itemLevel, cap) && quality <= qualityLimit;
 }
 
 inline bool Carried(Snapshot const& snapshot, std::uint64_t guid)
