@@ -9,10 +9,10 @@
 #include <cstdint>
 #include <initializer_list>
 #include <iostream>
-#include <iterator>
+#include <map>
 #include <utility>
-#include <vector>
 
+#include "AutoGearCreaturePlacements.h"
 #include "AutoGearSourceAccess.h"
 
 namespace
@@ -45,22 +45,20 @@ constexpr std::uint32_t RedeemedProphecyGloves = 21889;
 constexpr std::uint32_t ShardOfTheFallenStar = 21891;
 
 // Subset of Core e6310e8e63b96fc5db3aaedd074e76c035536ad6, data/sql/base/db_world.
-// creature GUIDs 87939, 88030, 49045, 49088, 49102, 49105 and 46787.
-constexpr Catalog::SpawnRow PrimarySpawns[] = {
-    {HiveCrawler, TempleOfAhnQiraj, NormalSpawn},
-    {Slayer, TempleOfAhnQiraj, NormalSpawn},
-    {RazzashiAdder, ZulGurub, NormalSpawn},
-    {RazzashiSerpent, ZulGurub, NormalSpawn},
-    {AxeThrower, ZulGurub, NormalSpawn},
-    {AxeThrower, ZulGurub, NormalSpawn},
-    {ScarletCavalier, EasternKingdoms, NormalSpawn},
+constexpr Catalog::PrimaryCreaturePlacement PrimarySpawns[] = {
+    {87939, {HiveCrawler, TempleOfAhnQiraj, NormalSpawn}},
+    {88030, {Slayer, TempleOfAhnQiraj, NormalSpawn}},
+    {49045, {RazzashiAdder, ZulGurub, NormalSpawn}},
+    {49088, {RazzashiSerpent, ZulGurub, NormalSpawn}},
+    {49102, {AxeThrower, ZulGurub, NormalSpawn}},
+    {49105, {AxeThrower, ZulGurub, NormalSpawn}},
+    {46787, {ScarletCavalier, EasternKingdoms, NormalSpawn}},
 };
 
-// Normalized fixture facts from the same parent rows (GUIDs 88030, 49088 and 49105).
-constexpr Catalog::SpawnRow AlternateSpawns[] = {
-    {Mindslayer, TempleOfAhnQiraj, NormalSpawn},
-    {RazzashiAdder, ZulGurub, NormalSpawn},
-    {AxeThrower, ZulGurub, NormalSpawn},
+constexpr Catalog::AlternateCreaturePlacement AlternateSpawns[] = {
+    {88030, Mindslayer},
+    {49088, RazzashiAdder},
+    {49105, AxeThrower},
 };
 
 constexpr Catalog::CreatureTemplateRow Creatures[] = {
@@ -115,6 +113,54 @@ void CheckVanillaRaid(Catalog::SourceIndex const& index, std::uint32_t item, std
           "Expected Vanilla raid provenance without raid tier evidence", item);
 }
 
+void CheckPlacementNormalization()
+{
+    constexpr std::uint32_t firstSpawn = 10;
+    constexpr std::uint32_t secondSpawn = 20;
+    constexpr std::uint32_t orphanSpawn = 30;
+    constexpr std::uint32_t cloneSpawn = 40;
+    constexpr std::uint32_t primary = 100;
+    constexpr std::uint32_t firstAlternate = 101;
+    constexpr std::uint32_t secondAlternate = 102;
+    constexpr std::uint32_t thirdAlternate = 103;
+    constexpr std::uint32_t difficultyClone = 104;
+    constexpr std::uint32_t missingTemplate = 105;
+    constexpr std::uint8_t mixedMask = 5;
+
+    constexpr Catalog::CreatureTemplateRow templates[] = {
+        {primary, {0, difficultyClone, 0}, primary}, {firstAlternate, {}, firstAlternate},
+        {secondAlternate, {}, secondAlternate},      {thirdAlternate, {}, thirdAlternate},
+        {difficultyClone, {}, difficultyClone},
+    };
+    constexpr Catalog::PrimaryCreaturePlacement primaryRows[] = {
+        {firstSpawn, {primary, TempleOfAhnQiraj, mixedMask}},
+        {secondSpawn, {primary, EasternKingdoms, NormalSpawn}},
+        {cloneSpawn, {difficultyClone, ZulGurub, NormalSpawn}},
+    };
+    constexpr Catalog::AlternateCreaturePlacement alternateRows[] = {
+        {orphanSpawn, firstAlternate}, {cloneSpawn, firstAlternate},  {firstSpawn, 0},
+        {firstSpawn, missingTemplate}, {firstSpawn, difficultyClone}, {firstSpawn, firstAlternate},
+        {firstSpawn, firstAlternate},  {firstSpawn, secondAlternate}, {firstSpawn, thirdAlternate},
+        {secondSpawn, primary},        {secondSpawn, thirdAlternate}, {secondSpawn, secondAlternate},
+    };
+    constexpr Catalog::SpawnRow expected[] = {
+        {primary, TempleOfAhnQiraj, mixedMask},         {primary, EasternKingdoms, NormalSpawn},
+        {firstAlternate, TempleOfAhnQiraj, mixedMask},  {secondAlternate, TempleOfAhnQiraj, mixedMask},
+        {thirdAlternate, EasternKingdoms, NormalSpawn},
+    };
+    auto const placements = Catalog::NormalizeCreaturePlacements(primaryRows, alternateRows, templates);
+    auto const samePlacement = [](Catalog::SpawnRow const& left, Catalog::SpawnRow const& right)
+    { return left.id == right.id && left.map == right.map && left.spawnMask == right.spawnMask; };
+    Check(std::ranges::equal(placements, expected, samePlacement), "Incorrect normalized placements", firstSpawn);
+    Check(Catalog::NormalizeCreaturePlacements({}, alternateRows, templates).empty(), "Accepted orphan placements",
+          orphanSpawn);
+
+    constexpr Catalog::EncounterCreditRow credits[] = {{1, firstAlternate}};
+    std::map<std::uint32_t, Catalog::EncounterPlace> const places{{1, {ZulGurub, 0}}};
+    Check(Catalog::EncounterSpawns(credits, places, placements).empty(), "Encounter duplicated a placed alternate",
+          firstAlternate);
+}
+
 void CheckStageAccess(Catalog::SourceIndex const& index, std::uint8_t zgGate)
 {
     Access::Gates gates;
@@ -139,15 +185,16 @@ void CheckStageAccess(Catalog::SourceIndex const& index, std::uint8_t zgGate)
 
 int main()
 {
+    CheckPlacementNormalization();
     Catalog::WorldRows rows;
     rows.creatures = Creatures;
     rows.creatureLoot = CreatureLoot;
     rows.referenceLoot = ReferenceLoot;
-    rows.creatureSpawns = PrimarySpawns;
+    auto const primarySpawns = Catalog::NormalizeCreaturePlacements(PrimarySpawns, {}, Creatures);
+    rows.creatureSpawns = primarySpawns;
     Catalog::SourceIndex const primary = Catalog::SourceIndex::Build(rows);
 
-    std::vector<Catalog::SpawnRow> allSpawns(std::begin(PrimarySpawns), std::end(PrimarySpawns));
-    allSpawns.insert(allSpawns.end(), std::begin(AlternateSpawns), std::end(AlternateSpawns));
+    auto const allSpawns = Catalog::NormalizeCreaturePlacements(PrimarySpawns, AlternateSpawns, Creatures);
     rows.creatureSpawns = allSpawns;
     Catalog::SourceIndex const complete = Catalog::SourceIndex::Build(rows);
 
