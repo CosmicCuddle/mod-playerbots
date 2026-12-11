@@ -159,9 +159,12 @@ def check(trainer, factory_cpp, factory_h):
                  "return RestoreToSlot(guid, slot);", "&moves", "return !moves.stopped;"),
          "the factory moves owned items only through the exact strip and reports a stop")
 
-    # BiS rows: the cap, the raid gate and Core's use/equip checks come before any change.
-    rule(ordered(bis, "AllowsRawItemLevel(", "_sources->Allows(", "CanUseItem(", "continue;"),
-         "BiS rows pass the cap, the raid gate and CanUseItem before anything else")
+    # BiS rows must satisfy candidate limits, raid access and Core's use/equip checks before any change.
+    selector = ("if (!proto || "
+                "!PlayerbotsAutoGearExec::AllowsBisCandidate(slot, proto->ItemLevel, proto->Quality, cap, _quality) || "
+                "(_sources && !_sources->Allows(entry)) || _bot->CanUseItem(proto) != EQUIP_ERR_OK) continue;")
+    rule(selector in re.sub(r"\s+", " ", bis),
+         "BiS rows pass the slot, item-level, quality, raid and CanUseItem guards")
     rule(ordered(bis, "CanEquipNewItem(slot, dest, entry, true)", "continue;", "DisplacesOffhand(_bot, proto)",
                  "StripToBags(mask)", "StripResult::RecoveryRequired", "return false;", "StripResult::Done",
                  "continue;", "CanEquipNewItem(slot, dest, entry, false)", "!InWorld()", "EquipNewItem(",
@@ -191,12 +194,15 @@ def check(trainer, factory_cpp, factory_h):
     # Nothing may run before the identity guard, or inside either refusal, except the fixed refusal text.
     refusal = (r"\{botAI->TellError\(PlayerbotTextMgr::instance\(\)\.GetBotTextOrDefault\("
                r"\"[a-z_]+\",\"[^\"]*\",\{\}\)\);returnfalse;\}")
-    for signature, option in (("bool BisGearAction::Execute(Event event)", "AutoGearBisCommand"),
-                              ("bool AutoGearAction::Execute(Event event)", "AutoGearCommand")):
+    for signature, option, is_bis in (("bool BisGearAction::Execute(Event event)", "AutoGearBisCommand", "true"),
+                                      ("bool AutoGearAction::Execute(Event event)", "AutoGearCommand", "false")):
         compact = re.sub(r"\s+", "", method(trainer, signature))
-        prefix = re.escape(re.sub(r"\s+", "", signature)) + r"\{if\(!sPlayerbotAIConfig\." + option + r"\)" + refusal
+        argument_guard = f"if(!PlayerbotsAutoGearSelection::AllowsAutoGearCommandArgument(event.getParam(),{is_bis}))"
+        argument_refusal = r'\{botAI->TellError\("[^"]+"\);returnfalse;\}'
+        prefix = (re.escape(re.sub(r"\s+", "", signature)) + r"\{" + re.escape(argument_guard) + argument_refusal +
+                  r"if\(!sPlayerbotAIConfig\." + option + r"\)" + refusal)
         head = re.match(prefix + re.escape(guard) + refusal, compact)
-        rule(head is not None, f"{signature}: only the enable check runs before the identity guard; both refusals only refuse")
+        rule(head is not None, f"{signature}: argument, enable and identity guards precede dispatch and only refuse")
 
     # The world plan: facts first, refusal decided by the plan before the executor touches anything.
     plan = between(trainer, "bool RunPB59AutoGearWorldPlan(", "\n}\n")
@@ -310,6 +316,9 @@ def mutants(trainer, factory_cpp, factory_h):
                                "_bot->DestroyItem(0, 0, true);\n            PB59::InventoryBatchResult const result =")
     yield "second chance on", re.sub(r"/\*secondChance\*/\s*false", "/*secondChance*/ true", trainer, count=1), factory_cpp, factory_h
     yield "no CanUseItem", *t("_bot->CanUseItem(proto) != EQUIP_ERR_OK", "false")
+    yield "wrong BiS quality cap", *t("proto->Quality, cap, _quality", "proto->Quality, cap, proto->Quality")
+    yield "bypass BiS candidate limits", *t(
+        "!PlayerbotsAutoGearExec::AllowsBisCandidate(slot, proto->ItemLevel, proto->Quality, cap, _quality)", "false")
     yield "no restore", *t("!RestoreToSlot(previous, slot)", "false")
     yield "no off-hand restore", *t("!RestoreToSlot(previousOffhand, EQUIPMENT_SLOT_OFFHAND)", "false")
     yield "public-helper fallback", *t("            (void)slotMask;\n            return StripResult::Refused;",
