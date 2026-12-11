@@ -165,6 +165,10 @@ def check(trainer, factory_cpp, factory_h):
                 "(_sources && !_sources->Allows(entry)) || _bot->CanUseItem(proto) != EQUIP_ERR_OK) continue;")
     rule(selector in re.sub(r"\s+", " ", bis),
          "BiS rows pass the slot, item-level, quality, raid and CanUseItem guards")
+    rule(ordered(bis, "uint8 const level = _bot->GetLevel();", "for (auto const& [slot, entry] : bisMap)",
+                 "if (!PlayerbotsAutoGearSlots::AllowsBisSlot(level, slot, CommandSlotLayout))",
+                 "continue;", "GetItemTemplate(entry)", "CanEquipNewItem("),
+         "BiS checks the bot's starter slot schedule before probing any row")
     rule(ordered(bis, "CanEquipNewItem(slot, dest, entry, true)", "continue;", "DisplacesOffhand(_bot, proto)",
                  "StripToBags(mask)", "StripResult::RecoveryRequired", "return false;", "StripResult::Done",
                  "continue;", "CanEquipNewItem(slot, dest, entry, false)", "!InWorld()", "EquipNewItem(",
@@ -233,6 +237,18 @@ def check(trainer, factory_cpp, factory_h):
     # stop is final, and only then the ordinary (random-bot) path with its own off-hand guard.
     equip = between(factory_cpp, "void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance)",
                     "bool PlayerbotFactory::IsDesiredReplacement(")
+    rule(ordered(equip, "IsStarterLevel(level)", "bool const cappedStarter = starterLevel && exactMoves;",
+                 "if (starterLevel && !exactMoves)", "GetCharStartOutfitEntry(", "StoreNewItemInBestSlots(",
+                 "return;", "SearchAtLevel(level, slot, autoGearSlotLayout)"),
+         "only ordinary starter creation replays the outfit, and the capped path uses the slot schedule")
+    search = section(equip, "uint32 const firstRequiredLevel", "float bestScoreForSlot")
+    rule(ordered(search, "cappedStarter ? 0 : levelFloor + 1",
+                 "levelExclusive > firstRequiredLevel", "requiredLevel = levelExclusive - 1",
+                 "GetEquipmentNew(requiredLevel, inventoryType)",
+                 "if (!cappedStarter && urand", "if (!AllowsCappedItem(proto))",
+                 "if (proto->Quality != uint32(desiredQuality))", "!CanEquipArmor(proto)", "!CanEquipWeapon(proto)",
+                 "cappedStarter && !hasWearableCandidate()"),
+         "the starter factory includes level-zero candidates without random skips and retains the eligibility checks")
     rule(ordered(equip, "if (oldItem && exactMoves)", "exactMoves->strip(1u << slot)", "exactMoves->stopped = true;",
                  "else if (oldItem)", "HandleAutoStoreBagItemOpcode"),
          "the PvP trinket's old item leaves through the exact strip when exact moves are set")
@@ -319,6 +335,13 @@ def mutants(trainer, factory_cpp, factory_h):
     yield "wrong BiS quality cap", *t("proto->Quality, cap, _quality", "proto->Quality, cap, proto->Quality")
     yield "bypass BiS candidate limits", *t(
         "!PlayerbotsAutoGearExec::AllowsBisCandidate(slot, proto->ItemLevel, proto->Quality, cap, _quality)", "false")
+    yield "bypass starter BiS slot guard", *t(
+        "!PlayerbotsAutoGearSlots::AllowsBisSlot(level, slot, CommandSlotLayout)", "false")
+    yield "capped starter replays outfit", *f("if (starterLevel && !exactMoves)", "if (starterLevel)")
+    yield "starter skips level zero", *f("cappedStarter ? 0 : levelFloor + 1", "levelFloor + 1")
+    yield "starter skips candidates at random", *f("!cappedStarter && urand(1, 100) <= skipProb",
+                                                   "urand(1, 100) <= skipProb")
+    yield "starter gives up on a large ineligible pool", *f(" || (cappedStarter && !hasWearableCandidate())", "")
     yield "no restore", *t("!RestoreToSlot(previous, slot)", "false")
     yield "no off-hand restore", *t("!RestoreToSlot(previousOffhand, EQUIPMENT_SLOT_OFFHAND)", "false")
     yield "public-helper fallback", *t("            (void)slotMask;\n            return StripResult::Refused;",

@@ -2358,7 +2358,9 @@ void Shuffle(std::vector<uint32>& items)
 
 void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance)
 {
-    if (level < 5)
+    bool const starterLevel = PlayerbotsAutoGearSlots::IsStarterLevel(level);
+    bool const cappedStarter = starterLevel && exactMoves;
+    if (starterLevel && !exactMoves)
     {
         // original items
         if (CharStartOutfitEntry const* oEntry = GetCharStartOutfitEntry(bot->getRace(), bot->getClass(), bot->getGender()))
@@ -2540,14 +2542,16 @@ void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance)
             // Grey and white skip the limit only as a last resort, when no better quality found anything wearable.
             bool const shouldCheckGS = desiredQuality > ITEM_QUALITY_NORMAL || foundWearable;
 
-            for (uint32 requiredLevel = levelTop; requiredLevel > levelFloor; requiredLevel--)
+            uint32 const firstRequiredLevel = cappedStarter ? 0 : levelFloor + 1;
+            for (uint32 levelExclusive = levelTop + 1; levelExclusive > firstRequiredLevel; --levelExclusive)
             {
+                uint32 const requiredLevel = levelExclusive - 1;
                 for (InventoryType inventoryType : GetPossibleInventoryTypeListBySlot((EquipmentSlots)slot))
                 {
                     for (uint32 itemId : sRandomItemMgr.GetEquipmentNew(requiredLevel, inventoryType))
                     {
                         uint32 skipProb = 25;
-                        if (urand(1, 100) <= skipProb)
+                        if (!cappedStarter && urand(1, 100) <= skipProb)
                             continue;
 
                         ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
@@ -2600,7 +2604,7 @@ void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance)
                     }
                 }
             }
-        } while (items[slot].size() < 25 && nextSearchStep());
+        } while ((items[slot].size() < 25 || (cappedStarter && !hasWearableCandidate())) && nextSearchStep());
 
         std::vector<std::pair<uint32, int32>>& ids = items[slot];
         if (ids.empty())

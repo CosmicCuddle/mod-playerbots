@@ -16,6 +16,11 @@ namespace PlayerbotsAutoGearSlots
         unsigned mainhand, offhand, ranged, tabard;
     };
 
+    constexpr bool IsStarterLevel(unsigned level)
+    {
+        return level < 5;
+    }
+
     // False means the schedule did not search the slot. It is not proof that
     // the slot is empty. A low-level bot may already be wearing the item.
     constexpr bool SearchAtLevel(unsigned level, unsigned slot, Layout const& layout)
@@ -28,8 +33,13 @@ namespace PlayerbotsAutoGearSlots
             return false;
         if (level < 20 && (slot == layout.finger1 || slot == layout.finger2))
             return false;
-        return level >= 5 || slot == layout.mainhand || slot == layout.offhand || slot == layout.feet ||
+        return !IsStarterLevel(level) || slot == layout.mainhand || slot == layout.offhand || slot == layout.feet ||
             slot == layout.legs || slot == layout.chest || slot == layout.ranged;
+    }
+
+    constexpr bool AllowsBisSlot(unsigned level, unsigned slot, Layout const& layout)
+    {
+        return !IsStarterLevel(level) || SearchAtLevel(level, slot, layout);
     }
 }
 
