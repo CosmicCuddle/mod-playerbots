@@ -44,6 +44,9 @@ struct Candidate
     std::uint32_t entry;
     std::uint32_t itemLevel;
     std::uint32_t quality = PlayerbotsAutoGearSelection::QualityEpic;
+    std::uint32_t requiredLevel = 1;
+    bool sourceAllowed = true;
+    bool wearable = true;
 };
 
 constexpr std::uint8_t SlotOffHand = 16;
@@ -79,6 +82,7 @@ public:
     std::uint32_t bagCapacity = 16;
     std::vector<Candidate> catalog;              // factory candidates, any slot
     std::map<std::uint8_t, Candidate> bisTable;  // BiS rows
+    std::uint32_t botLevel = 80;
     std::uint64_t nextGuid = 1000;
 
     // Failure injection.
@@ -275,11 +279,13 @@ public:
                     break;
         for (std::uint8_t slot = 0; slot < EquipmentSlots; ++slot)
         {
-            if (!IsCombatSlot(slot))
+            if (!Searched(botLevel, slot))
                 continue;
             Candidate const* best = nullptr;
             for (Candidate const& candidate : catalog)
-                if ((factoryIgnoresCap || candidate.itemLevel <= cap) &&
+                if ((factoryIgnoresCap || candidate.itemLevel <= cap) && candidate.quality <= quality &&
+                    (candidate.requiredLevel != 0 || PlayerbotsAutoGearSlots::IsStarterLevel(botLevel)) &&
+                    candidate.requiredLevel <= botLevel && candidate.sourceAllowed && candidate.wearable &&
                     (!best || candidate.itemLevel > best->itemLevel))
                     best = &candidate;
             if (!best)
@@ -301,7 +307,9 @@ public:
         ++bisRuns;
         for (auto const& [slot, candidate] : bisTable)
         {
-            if (!AllowsBisCandidate(slot, candidate.itemLevel, candidate.quality, cap, lastFactoryQuality) ||
+            if (!PlayerbotsAutoGearSlots::AllowsBisSlot(botLevel, slot, Layout) ||
+                !AllowsBisCandidate(slot, candidate.itemLevel, candidate.quality, cap, lastFactoryQuality) ||
+                candidate.requiredLevel > botLevel || !candidate.sourceAllowed || !candidate.wearable ||
                 equipped.at(slot).entry == candidate.entry)
                 continue;
             ItemFact const previous = equipped[slot];
@@ -830,6 +838,60 @@ void TestFailureInjection()
         Check(!AllowsBisCandidate(EquipmentSlots, 78, PlayerbotsAutoGearSelection::QualityEpic,
                                   run.resolved.plan.cap, run.resolved.plan.quality),
               "out-of-range BiS slots are rejected before looking up equipment");
+    }
+}
+
+void TestStarterLevelSelection()
+{
+    constexpr std::uint8_t shoulders = 2;
+    constexpr std::uint8_t chest = 4;
+    constexpr std::uint8_t mainHand = 15;
+    constexpr std::uint32_t normal = 1;
+    for (std::uint32_t level : {1u, 4u, 5u})
+    {
+        FakeInventory inventory;
+        inventory.botLevel = level;
+        inventory.Equip(SlotBody, 801, 1);
+        inventory.Equip(SlotTabard, 802, 1);
+        inventory.bags.emplace(0, ItemFact{803, 803, 1});
+        Snapshot const before = inventory.Capture();
+        inventory.catalog = {
+            {804, 10, normal, 0},
+            {805, 9, normal, 1},
+            {806, 12, normal, 6},
+            {807, 14, PlayerbotsAutoGearSelection::QualityLegendary, 1},
+            {808, 16, normal, 1, false},
+            {809, 18, normal, 1, true, false},
+            {810, 67, normal, 1},
+        };
+        Run const run = Execute(MaxLevelSender(0), inventory);
+        Check(run.outcome.Succeeded() && inventory.equipped[chest].entry == (level < 5 ? 804u : 805u),
+              "starter factory fills an empty combat slot with the best eligible candidate");
+        Check(level == 5 ? inventory.equipped[shoulders].entry == 805 :
+                           !inventory.equipped[shoulders].guid && run.outcome.newItems == 6,
+              "starter factory searches six slots below five and opens shoulders at five");
+        Check(inventory.equipped[SlotBody].guid == before.equipped[SlotBody].guid &&
+              inventory.equipped[SlotTabard].guid == before.equipped[SlotTabard].guid &&
+              inventory.bags.at(0).guid == 803 && run.outcome.ownedMissing == 0,
+              "starter factory preserves cosmetics and carry inventory");
+
+        FakeInventory bis;
+        bis.botLevel = level;
+        bis.bisTable = {
+            {chest, {811, 10, normal, 0}},
+            {shoulders, {812, 10, normal, 1}},
+            {mainHand, {813, 10, normal, 6}},
+            {SlotOffHand, {814, 10, normal, 1, false}},
+            {SlotBody, {815, 10, normal, 1}},
+        };
+        CommandFacts facts = MaxLevelSender(0);
+        facts.bis = true;
+        Run const overlay = Execute(facts, bis);
+        Check(overlay.outcome.Succeeded() && bis.equipped[chest].entry == 811,
+              "starter BiS fills an empty allowed slot");
+        Check((bis.equipped[shoulders].entry == 812) == (level == 5) &&
+              !bis.equipped[mainHand].guid && !bis.equipped[SlotOffHand].guid && !bis.equipped[SlotBody].guid,
+              "starter BiS skips closed slots and unusable or inaccessible items");
     }
 }
 
@@ -1391,6 +1453,7 @@ int main()
     TestPopulation();
     TestRandomBotStrip();
     TestFailureInjection();
+    TestStarterLevelSelection();
     TestStageTransition();
     TestBagAccounting();
     TestPlannerDirect();

@@ -783,6 +783,7 @@ namespace
         // bags), or a strip could not be proven.
         bool ApplyBisOverlay(uint32 cap)
         {
+            uint8 const level = _bot->GetLevel();
             uint8 const cls = _bot->getClass();
             uint8 const tab = AiFactory::GetPlayerSpecTab(_bot);
             uint8 const faction = _bot->GetTeamId() == TEAM_ALLIANCE ? 1 : 2;
@@ -796,6 +797,8 @@ namespace
 
             for (auto const& [slot, entry] : bisMap)
             {
+                if (!PlayerbotsAutoGearSlots::AllowsBisSlot(level, slot, CommandSlotLayout))
+                    continue;
                 ItemTemplate const* proto = sObjectMgr->GetItemTemplate(entry);
                 // Reputation is never granted here; an item the bot cannot use keeps the factory pick.
                 if (!proto ||
