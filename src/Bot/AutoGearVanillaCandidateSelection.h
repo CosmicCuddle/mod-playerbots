@@ -36,13 +36,14 @@ struct VanillaCandidateContext
 
 // The caller supplies a cap policy and a source filter for the same verified effective stage.
 // If using a blocked set, it must come from that filter's index, stage and gates.
-[[nodiscard]] inline bool AllowsVanillaCandidate(VanillaEquipmentCandidate const& candidate,
-                                                 VanillaCandidateContext const& context,
-                                                 PlayerbotsAutoGearSlots::Layout const& slots,
-                                                 PlayerbotsAutoGearSourceAccess::Filter const& sources)
+// Passing this prefilter only admits a row to consideration by the native equip checks.
+[[nodiscard]] inline bool PassesVanillaTemplatePrefilter(VanillaEquipmentCandidate const& candidate,
+                                                         VanillaCandidateContext const& context,
+                                                         PlayerbotsAutoGearSlots::Layout const& slots,
+                                                         PlayerbotsAutoGearSourceAccess::Filter const& sources)
 {
     if (context.capInput.rawStage >= PlayerbotsAutoGearCap::TbcEntryStage ||
-        sources.effectiveStage != context.capInput.effectiveStage || !context.botLevel || !candidate.usable ||
+        sources.effectiveStage != context.capInput.effectiveStage || !context.botLevel ||
         candidate.requiredLevel > context.botLevel)
         return false;
 
@@ -65,6 +66,14 @@ struct VanillaCandidateContext
         default:
             return false;
     }
+}
+
+[[nodiscard]] inline bool AllowsVanillaCandidate(VanillaEquipmentCandidate const& candidate,
+                                                 VanillaCandidateContext const& context,
+                                                 PlayerbotsAutoGearSlots::Layout const& slots,
+                                                 PlayerbotsAutoGearSourceAccess::Filter const& sources)
+{
+    return candidate.usable && PassesVanillaTemplatePrefilter(candidate, context, slots, sources);
 }
 }  // namespace PlayerbotsAutoGearSelection
 

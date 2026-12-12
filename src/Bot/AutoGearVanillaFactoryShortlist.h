@@ -26,8 +26,8 @@ struct VanillaFactorySearch
     std::size_t shortlistTarget;
 };
 
-// Enumerate a complete native quality pass in its original order with its existing restrictions
-// and current usability results. Advance owns the native window and quality fallback rules.
+// Enumerate a complete native quality pass after the factory's existing enumeration checks.
+// Advance owns fallback and any equip checks needed for its decision.
 template <class Enumerate, class Advance>
 [[nodiscard]] std::vector<FactoryEquipmentRow> CollectVanillaFactoryShortlist(
     VanillaFactorySearch search, VanillaCandidateContext const& context, PlayerbotsAutoGearSlots::Layout const& slots,
@@ -39,14 +39,13 @@ template <class Enumerate, class Advance>
         !PlayerbotsAutoGearSlots::SearchAtLevel(context.botLevel, search.slot, slots))
         return shortlist;
 
-    auto const append =
-        [&](auto const* item, std::uint32_t desiredQuality, std::int32_t randomProperty, NativeEquipmentChecks checks)
+    auto const append = [&](auto const* item, std::uint32_t desiredQuality, std::int32_t randomProperty)
     {
         if (!item || item->Quality != desiredQuality)
             return;
 
-        auto const candidate = AdaptVanillaEquipmentCandidate(item, search.slot, checks);
-        if (candidate && AllowsVanillaCandidate(*candidate, context, slots, sources))
+        auto const candidate = AdaptVanillaEquipmentCandidate(item, search.slot, {});
+        if (candidate && PassesVanillaTemplatePrefilter(*candidate, context, slots, sources))
             shortlist.emplace_back(candidate->entry, randomProperty);
     };
 

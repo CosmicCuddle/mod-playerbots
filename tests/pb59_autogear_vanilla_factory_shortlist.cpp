@@ -24,7 +24,6 @@ constexpr std::uint32_t Green = 2;
 constexpr std::uint32_t Epic = 4;
 constexpr std::size_t NativeShortlistTarget = 25;
 constexpr Slots::Layout SlotLayout{0, 1, 3, 4, 6, 7, 10, 11, 12, 13, 15, 16, 17, 18};
-constexpr Selection::NativeEquipmentChecks NativeAllowed{true, true};
 
 struct Prototype
 {
@@ -38,6 +37,8 @@ constexpr Prototype Locked{1, 66, 1, Epic};
 constexpr Prototype First{2, 64, 1, Epic};
 constexpr Prototype Second{3, 65, 1, Epic};
 constexpr Prototype LowerWindow{4, 58, 1, Green};
+constexpr Prototype AboveCap{5, 67, 1, Epic};
+constexpr Prototype AboveLevel{6, 64, 61, Epic};
 
 unsigned checks = 0;
 unsigned failures = 0;
@@ -57,10 +58,8 @@ Catalog::SourceIndex MakeCatalog()
     constexpr Catalog::CreatureTemplateRow creatures[] = {{10, {}, 10}, {20, {}, 20}};
     constexpr Catalog::SpawnRow spawns[] = {{10, 309, 1}, {20, 0, 1}};
     constexpr Catalog::LootRow loot[] = {
-        {10, Locked.ItemId, 0},
-        {20, First.ItemId, 0},
-        {20, Second.ItemId, 0},
-        {20, LowerWindow.ItemId, 0},
+        {10, Locked.ItemId, 0},      {20, First.ItemId, 0},    {20, Second.ItemId, 0},
+        {20, LowerWindow.ItemId, 0}, {20, AboveCap.ItemId, 0}, {20, AboveLevel.ItemId, 0},
     };
     Catalog::WorldRows rows;
     rows.creatures = creatures;
@@ -86,18 +85,19 @@ void CheckFallback(Access::Filter const& sources)
         if (pass == 0)
         {
             for (std::size_t row = 0; row < NativeShortlistTarget; ++row)
-                append(&Locked, Epic, 0, NativeAllowed);
-            append(&LowerWindow, Epic, 0, NativeAllowed);
-            append(&First, Epic, 0, {true, false});
+                append(&Locked, Epic, 0);
+            append(&LowerWindow, Epic, 0);
+            append(&AboveCap, Epic, 0);
+            append(&AboveLevel, Epic, 0);
         }
         else
-            append(&LowerWindow, Green, -43, NativeAllowed);
+            append(&LowerWindow, Green, -43);
     };
     auto const advance = [&](std::span<FactoryEquipmentRow const> shortlist)
     {
         if (pass++ != 0)
             return false;
-        Check(shortlist.empty(), "Blocked, wrong-bucket and unusable rows should not count in fallback");
+        Check(shortlist.empty(), "Ineligible source, item level, required level and quality should not count");
         return shortlist.empty();
     };
     auto const shortlist = Selection::CollectVanillaFactoryShortlist(
@@ -107,6 +107,43 @@ void CheckFallback(Access::Filter const& sources)
           "The fallback should retain its exact quality and property");
 }
 
+void CheckDeferredWearability(Access::Filter const& sources)
+{
+    unsigned pass = 0;
+    unsigned equipProbes = 0;
+    auto const canEquip = [&](FactoryEquipmentRow const& row)
+    {
+        ++equipProbes;
+        return row.first == LowerWindow.ItemId;
+    };
+    auto const shortlist = Selection::CollectVanillaFactoryShortlist(
+        {SlotLayout.chest, NativeShortlistTarget}, PlainContext(60), SlotLayout, sources,
+        [&](auto const& append)
+        {
+            if (pass == 0)
+            {
+                append(&First, Epic, -11);
+                Check(equipProbes == 0, "Template admission should not probe equipment");
+            }
+            else
+                append(&LowerWindow, Green, -13);
+        },
+        [&](std::span<FactoryEquipmentRow const> rows)
+        {
+            if (pass++ != 0)
+                return false;
+            Check(rows.size() == 1 && rows.front().first == First.ItemId,
+                  "A row that needs a native check must reach the wearability fallback");
+            return std::ranges::none_of(rows, canEquip);
+        });
+    Check(equipProbes == 1 && shortlist.size() == 2, "Only the fallback should have called the equip check");
+    auto const winner = Selection::RankVanillaFactoryShortlist(
+        shortlist, [](FactoryEquipmentRow const& row) { return row.first == First.ItemId ? 90.0f : 80.0f; }, canEquip);
+    Check(winner && winner->row == FactoryEquipmentRow{LowerWindow.ItemId, -13},
+          "Native ranking must skip the higher-scored row that fails its equip check");
+    Check(equipProbes == 3, "Rank should recheck both candidates at their native decision point");
+}
+
 void CheckRanking(Access::Filter const& sources)
 {
     unsigned advances = 0;
@@ -114,10 +151,10 @@ void CheckRanking(Access::Filter const& sources)
         {SlotLayout.chest, 2}, PlainContext(60), SlotLayout, sources,
         [](auto const& append)
         {
-            append(&Locked, Epic, 0, NativeAllowed);
-            append(&First, Epic, -21, NativeAllowed);
-            append(&Second, Epic, 0, NativeAllowed);
-            append(&First, Epic, 25, NativeAllowed);
+            append(&Locked, Epic, 0);
+            append(&First, Epic, -21);
+            append(&Second, Epic, 0);
+            append(&First, Epic, 25);
         },
         [&](std::span<FactoryEquipmentRow const>)
         {
@@ -168,7 +205,7 @@ void CheckStarterSchedule(Access::Filter const& sources)
             [&](auto const& append)
             {
                 enumerated = true;
-                append(&First, Epic, 0, NativeAllowed);
+                append(&First, Epic, 0);
             },
             [](std::span<FactoryEquipmentRow const>) { return false; });
         bool const scheduled = std::ranges::find(starterSlots, slot) != starterSlots.end();
@@ -183,6 +220,7 @@ int main()
     auto const index = MakeCatalog();
     Access::Filter const sources{&index, 0};
     CheckFallback(sources);
+    CheckDeferredWearability(sources);
     CheckRanking(sources);
     CheckStarterSchedule(sources);
     std::cout << "checks=" << checks << " failures=" << failures << '\n';
