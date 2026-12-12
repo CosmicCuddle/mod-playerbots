@@ -12,6 +12,7 @@ FIXTURES = (
     "pb59_autogear_vanilla_source_classification.cpp",
     "pb59_autogear_source_access.cpp",
     "pb59_autogear_loot_projection.cpp",
+    "pb60_autogear_vendor_trainer_projection.cpp",
 )
 
 
