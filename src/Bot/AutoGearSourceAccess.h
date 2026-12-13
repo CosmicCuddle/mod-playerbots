@@ -9,7 +9,11 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
+#include <tuple>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include "AutoGearMasterSourceIndex.h"
 
@@ -158,6 +162,35 @@ inline bool Allows(AccessEntry const& entry, std::uint8_t effectiveStage, Gates 
 // Vendors stay reachable. A source that cannot be placed stays allowed and keeps the item-level cap.
 // A quest hand-in nobody can source does not lock the quest: quest items are usually given by the
 // quest itself or a script.
+inline constexpr std::uint8_t StageCount = 19;  // IP ProgressionState 0..18
+using CatalogStageMask = std::uint32_t;
+using SourceLocation = std::pair<std::uint32_t, std::uint8_t>;
+using SourceLocations = std::vector<SourceLocation>;
+using VendorProofKey = std::tuple<std::uint32_t, std::uint32_t, std::array<std::uint32_t, 5>>;
+
+struct QuestSourceLocations
+{
+    SourceLocations starters;
+    SourceLocations enders;
+    CatalogStageMask eligibleStages = 0;
+};
+
+// Attestations belong to the catalogue generation. Set a stage bit only for requirements known to hold for all
+// callers at that stage. A map entry attestation does not certify conditions on an individual source row.
+struct CatalogAccessProof
+{
+    // Includes entry requirements that the existing stage table cannot evaluate, such as attunements.
+    std::map<SourceLocation, CatalogStageMask> locations;
+    std::map<std::uint32_t, QuestSourceLocations> quests;
+    std::map<std::uint32_t, SourceLocations> gameObjects;
+    // Certified vendor quantities, currencies and other requirements for an exact offer.
+    std::map<VendorProofKey, CatalogStageMask> vendors;
+    // At least one trainer or automatic skill source with its teaching requirements proved.
+    std::map<std::uint32_t, CatalogStageMask> taughtItems;
+    std::unordered_set<std::uint32_t> itemsWithUnknownRequirements;
+};
+
+// The historical filter permits some unknown sources. An attached catalogue proof requires a positive route.
 struct Filter
 {
     SourceIndex const* index = nullptr;
@@ -166,15 +199,16 @@ struct Filter
     // Optional: the items this stage refuses, precomputed from the same rules (BlockedSets). Random-bot
     // gearing checks thousands of candidates, so it reads this instead of walking quests each time.
     std::unordered_set<std::uint32_t> const* blocked = nullptr;
+    CatalogAccessProof const* positiveProof = nullptr;
 
     bool Allows(std::uint32_t item) const
     {
         if (!index || !index->FindAccess(item))
             return false;
-        if (blocked)
+        if (blocked && !positiveProof)
             return !blocked->count(item);
         Reach const reach = ItemReach(item, 0);
-        return reach == Reach::Reachable || reach == Reach::Unknown;
+        return reach == Reach::Reachable || (!positiveProof && reach == Reach::Unknown);
     }
 
     Reach ItemReach(std::uint32_t item, int depth) const
@@ -185,17 +219,28 @@ struct Filter
         AccessEntry const* entry = index->FindAccess(item);
         if (!entry)
             return Reach::NoSource;
+        if (positiveProof && (entry->faction || positiveProof->itemsWithUnknownRequirements.contains(item)))
+            return Reach::Unknown;  // The legacy row does not carry the required rank.
         if (entry->faction && FactionReach(entry->faction, depth + 1) == Reach::Locked)
             return Reach::Locked;  // whatever the source, the item needs reputation nobody can earn yet
         bool locked = false;
-        bool unknown = entry->unattributed || entry->container;
+        bool unknown = entry->unattributed || entry->container ||
+                       (positiveProof && ((entry->vendor && entry->offers.empty()) || entry->questUnstructured));
         for (auto const& [map, difficulty] : entry->spawned)
         {
-            if (SpawnReach(map, difficulty, effectiveStage, gates) == Reach::Reachable)
+            auto const reach = LocationReach(map, difficulty);
+            if (reach == Reach::Reachable)
                 return Reach::Reachable;
-            locked = true;
+            locked |= reach == Reach::Locked;
+            unknown |= reach == Reach::Unknown;
         }
-        if ((entry->vendor && entry->offers.empty()) || entry->questUnstructured || entry->taught)
+        if (entry->taught)
+        {
+            if (!positiveProof || AttestsStage(positiveProof->taughtItems, item))
+                return Reach::Reachable;
+            unknown = true;
+        }
+        if (!positiveProof && ((entry->vendor && entry->offers.empty()) || entry->questUnstructured))
             return Reach::Reachable;
         auto const weigh = [&](Reach reach)
         {
@@ -223,9 +268,16 @@ struct Filter
         Reach const where = CreatureReach(offer.vendor);
         if (where == Reach::Locked)
             return Reach::Locked;
-        bool unknown = where == Reach::Unknown;
+        bool unknown = where == Reach::Unknown ||
+                       (positiveProof &&
+                        !AttestsStage(positiveProof->vendors, VendorProofKey{offer.vendor, item, offer.costItems}));
         for (std::uint32_t cost : offer.costItems)
         {
+            if (cost == item && positiveProof)
+            {
+                unknown = true;
+                continue;
+            }
             if (!cost || cost == item)
                 continue;
             Reach const paid = ItemReach(cost, depth);
@@ -240,12 +292,43 @@ struct Filter
     Reach CreatureReach(std::uint32_t entry) const
     {
         auto const* spawns = index->CreatureSpawns(entry);
-        if (!spawns || spawns->empty())
-            return Reach::Unknown;
-        for (auto const& [map, difficulty] : *spawns)
-            if (SpawnReach(map, difficulty, effectiveStage, gates) == Reach::Reachable)
+        return spawns ? PlacementReach(*spawns) : Reach::Unknown;
+    }
+
+    bool AtStage(CatalogStageMask stages) const
+    {
+        return effectiveStage < StageCount && (stages & (CatalogStageMask{1} << effectiveStage));
+    }
+
+    template <class ProofMap>
+    bool AttestsStage(ProofMap const& attestations, typename ProofMap::key_type const& key) const
+    {
+        auto const found = attestations.find(key);
+        return found != attestations.end() && AtStage(found->second);
+    }
+
+    Reach LocationReach(std::uint32_t map, std::uint8_t difficulty) const
+    {
+        auto const reach = SpawnReach(map, difficulty, effectiveStage, gates);
+        if (!positiveProof || reach != Reach::Reachable)
+            return reach;
+        return difficulty < PlayerbotsAutoGearMasterSource::DifficultyCount &&
+                       AttestsStage(positiveProof->locations, SourceLocation{map, difficulty})
+                   ? Reach::Reachable
+                   : Reach::Unknown;
+    }
+
+    Reach PlacementReach(SourceLocations const& locations) const
+    {
+        bool unknown = locations.empty();
+        for (auto const& [map, difficulty] : locations)
+        {
+            auto const reach = LocationReach(map, difficulty);
+            if (reach == Reach::Reachable)
                 return Reach::Reachable;
-        return Reach::Locked;
+            unknown |= reach == Reach::Unknown;
+        }
+        return unknown ? Reach::Unknown : Reach::Locked;
     }
 
     // Locked when the faction has known sources of reputation and none is reachable while at least one is
@@ -282,36 +365,58 @@ struct Filter
         QuestFacts const* facts = index->Quest(quest);
         if (!facts)
             return Reach::Unknown;
+        bool unknown = facts->eventOnly;
+        auto const locked = [&](Reach reach)
+        {
+            unknown |= positiveProof && reach != Reach::Reachable;
+            return reach == Reach::Locked;
+        };
+        if (positiveProof)
+        {
+            auto const locations = positiveProof->quests.find(quest);
+            if (locations == positiveProof->quests.end())
+                unknown = true;
+            else
+            {
+                unknown |= !AtStage(locations->second.eligibleStages);
+                if (locked(PlacementReach(locations->second.starters)) ||
+                    locked(PlacementReach(locations->second.enders)))
+                    return Reach::Locked;
+            }
+        }
         for (std::uint32_t item : facts->items)
-            if (item && ItemReach(item, depth) == Reach::Locked)
+            if (item && locked(ItemReach(item, depth)))
                 return Reach::Locked;
         for (std::int32_t target : facts->npcOrGo)
         {
-            if (target <= 0)
-                continue;  // game objects are not placed by this index
-            auto const* spawns = index->CreatureSpawns(static_cast<std::uint32_t>(target));
-            if (!spawns || spawns->empty())
-                continue;
-            bool reachable = false;
-            for (auto const& [map, difficulty] : *spawns)
-                reachable = reachable || SpawnReach(map, difficulty, effectiveStage, gates) == Reach::Reachable;
-            if (!reachable)
+            if (target > 0 && locked(CreatureReach(static_cast<std::uint32_t>(target))))
                 return Reach::Locked;
+            if (positiveProof && target < 0)
+            {
+                auto const gameObject = static_cast<std::uint32_t>(-static_cast<std::int64_t>(target));
+                auto const found = positiveProof->gameObjects.find(gameObject);
+                if (locked(found == positiveProof->gameObjects.end() ? Reach::Unknown : PlacementReach(found->second)))
+                    return Reach::Locked;
+            }
         }
         if (facts->prev != 0)
         {
             std::int64_t const prev = facts->prev < 0 ? -static_cast<std::int64_t>(facts->prev) : facts->prev;
-            if (prev != quest && QuestReach(static_cast<std::uint32_t>(prev), depth + 1) == Reach::Locked)
+            if (positiveProof && (facts->prev < 0 || prev == quest))
+                unknown = true;
+            else if (prev != quest && locked(QuestReach(static_cast<std::uint32_t>(prev), depth + 1)))
                 return Reach::Locked;
         }
-        if (facts->requiredFaction && FactionReach(facts->requiredFaction, depth + 1) == Reach::Locked)
-            return Reach::Locked;
-        // An exploration or scripted-event quest cannot be placed: allowed, but it opens nothing.
-        return facts->eventOnly ? Reach::Unknown : Reach::Reachable;
+        if (facts->requiredFaction)
+        {
+            if (positiveProof)
+                unknown = true;  // QuestFacts cannot certify a standing range.
+            else if (FactionReach(facts->requiredFaction, depth + 1) == Reach::Locked)
+                return Reach::Locked;
+        }
+        return unknown ? Reach::Unknown : Reach::Reachable;
     }
 };
-
-inline constexpr std::uint8_t StageCount = 19;  // IP ProgressionState 0..18
 
 // Every item each stage refuses among the items some row names. Items no row names are refused by
 // Filter::Allows before it reads these sets.
