@@ -67,18 +67,30 @@ int main()
     rows.creatures = {{1, {}, 1}, {2, {}, 2}, {3, {}, 3}, {4, {}, 0}};
     rows.creatureLoot.insert(rows.creatureLoot.end(), {{2, 200, 0}, {3, 300, 0}, {20, 500, 0}});
     rows.creatureSpawns = {{1, 0, 1}, {2, 309, 1}, {3, 631, 1}, {4, 0, 1}};
+    rows.creatures.insert(rows.creatures.end(), {{5, {}, 5}, {6, {}, 6}});
+    rows.creatureLoot.insert(rows.creatureLoot.end(), {{5, 350, 0}, {6, 351, 0}});
+    rows.creatureSpawns.insert(rows.creatureSpawns.end(), {{5, 249, 4}, {6, 530, 1}});
+    constexpr Access::CatalogStageMask allStages = (Access::CatalogStageMask{1} << Access::StageCount) - 1;
+    rows.proof.locations = {{{0, 0}, allStages}, {{309, 0}, allStages}, {{631, 0}, allStages}};
     rows.vendorItems = {400, 413};
     rows.vendorOffers = {{4, 401, {100}}, {4, 402, {200}}, {4, 403, {999}}, {4, 404, {404}},
                          {4, 300, {}},    {4, 411, {}},    {4, 412, {411}}};
+    for (auto const& offer : rows.vendorOffers)
+        rows.proof.vendors.emplace(Access::VendorProofKey{offer.vendor, offer.item, offer.costItems}, allStages);
+    rows.vendorOffers.push_back({4, 414, {}});  // Missing proof of non-item costs.
+    rows.vendorOffers.push_back({6, 415, {}});
+    rows.proof.vendors.emplace(Access::VendorProofKey{6, 415, {}}, allStages);
     rows.proof.itemsWithUnknownRequirements.insert(411);
     rows.questRewardItems = {450};
     rows.quests = {{7, {701}, {100}, {-64}}, {8, {702}, {100}, {-65}}, {9, {703}, {}, {}},
                    {10, {704}, {}, {}},      {11, {705}, {999}, {}},   {12, {706}, {}, {999}},
                    {13, {707}, {}, {}},      {14, {708}, {}, {}},      {15, {709}, {}, {}}};
     rows.questChains = {{10, -7, 0, false}, {13, 7, 0, false}, {14, 0, 27, false}, {15, 0, 0, true}};
-    Access::QuestSourceLocations const ordinary{{{0, 0}}, {{0, 0}}};
+    Access::QuestSourceLocations const ordinary{{{0, 0}}, {{0, 0}}, allStages};
     for (std::uint32_t id : {7, 8, 10, 11, 12, 13, 14, 15})
         rows.proof.quests.emplace(id, ordinary);
+    rows.quests.push_back({16, {710}, {}, {}});
+    rows.proof.quests.emplace(16, Access::QuestSourceLocations{{{0, 0}}, {{0, 0}}, 0});
     rows.proof.gameObjects[64] = {{309, 0}};
     rows.proof.gameObjects[65] = {{0, 0}};
     rows.crafts = {{30, 801}, {31, 802}, {32, 803}, {33, 804}};
@@ -86,6 +98,9 @@ int main()
                          {31, Master::SpellSource::Quest, 9},
                          {32, Master::SpellSource::Item, 100},
                          {33, Master::SpellSource::Item, 411}};
+    rows.crafts.push_back({34, 805});
+    rows.spellSources.push_back({34, Master::SpellSource::Taught, 0});
+    rows.proof.taughtItems.emplace(801, allStages);
     rows.itemReputations = {{413, 99}};
     rows.reputationSources = {{99, false, 1}};
 
@@ -101,6 +116,8 @@ int main()
     using Access::Reach;
     expect(100, 0, Reach::Reachable);
     expect(200, 0, Reach::Locked);
+    expect(350, 0, Reach::Unknown);  // The placement alone does not prove Onyxia attunement.
+    expect(351, 0, Reach::Unknown);  // An unlisted map cannot prove Outland access.
     expect(401, 0, Reach::Reachable);
     expect(402, 0, Reach::Locked);
     expect(403, 0, Reach::Unknown);
@@ -109,6 +126,8 @@ int main()
     expect(411, 0, Reach::Unknown);
     expect(412, 0, Reach::Unknown);
     expect(413, 0, Reach::Unknown);
+    expect(414, 0, Reach::Unknown);
+    expect(415, 0, Reach::Unknown);
     expect(450, 0, Reach::Unknown);
     expect(500, 0, Reach::Unknown);
     expect(701, 0, Reach::Locked);
@@ -120,10 +139,12 @@ int main()
     expect(707, 0, Reach::Locked);
     expect(708, 0, Reach::Unknown);
     expect(709, 0, Reach::Unknown);
+    expect(710, 0, Reach::Unknown);
     expect(801, 0, Reach::Reachable);
     expect(802, 0, Reach::Unknown);
     expect(803, 0, Reach::Reachable);
     expect(804, 0, Reach::Unknown);
+    expect(805, 0, Reach::Unknown);
     CHECK(expect(300, 18, Reach::Reachable) == Master::Verdict::Unknown);
 
     generation = std::make_shared<CatalogGeneration>();

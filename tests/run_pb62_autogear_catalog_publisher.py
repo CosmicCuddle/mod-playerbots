@@ -81,8 +81,10 @@ std::shared_ptr<CatalogStartupSources const> GetCatalogStartupSources() { return
     for name, content in files.items():
         (directory / name).write_text(content, encoding="utf-8")
     startup = directory / "CatalogStartupSources.h"
-    startup.write_text(startup.read_text(encoding="utf-8") +
-        "\ninline std::shared_ptr<CatalogStartupSources const> coreStartup;\n", encoding="utf-8")
+    header = startup.read_text(encoding="utf-8")
+    guard = header.rindex("#endif")
+    startup.write_text(header[:guard] +
+        "inline std::shared_ptr<CatalogStartupSources const> coreStartup;\n\n" + header[guard:], encoding="utf-8")
 
 
 def run(cxx, flags, output, test, extra=()):
@@ -103,12 +105,12 @@ def main():
     with tempfile.TemporaryDirectory(prefix="autogear-catalog-publisher-") as scratch:
         temp = Path(scratch)
         core_headers(args.core_dir, temp)
-        exe = temp / ("catalog.exe" if os.name == "nt" else "catalog")
-        for flags in (("-O0",), ("-O2", "-DNDEBUG")):
+        suffix = ".exe" if os.name == "nt" else ""
+        for mode, flags in (("debug", ("-O0",)), ("release", ("-O2", "-DNDEBUG"))):
             print(f"Testing catalogue publisher and native boundaries with {' '.join(flags)}", flush=True)
-            run(args.cxx, flags, exe, "catalog_publisher")
-            run(args.cxx, flags, exe, "native_catalog")
-            run(args.cxx, flags, exe, "native_catalog",
+            run(args.cxx, flags, temp / f"publisher-{mode}{suffix}", "catalog_publisher")
+            run(args.cxx, flags, temp / f"missing-core-{mode}{suffix}", "native_catalog")
+            run(args.cxx, flags, temp / f"pinned-core-{mode}{suffix}", "native_catalog",
                 ("-DTEST_PINNED_CORE", "-I", str(temp), str(temp / "core_startup.cpp")))
 
 
