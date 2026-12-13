@@ -33,7 +33,8 @@ Master::WorldRows CatalogRows::View() const
 {
     return {creatureLoot, gameobjectLoot, referenceLoot, itemLoot,         creatures,        creatureSpawns,
             chests,       chestSpawns,    vendorItems,   questRewardItems, quests,           questChains,
-            crafts,       spellSources,   vendorOffers,  itemReputations,  reputationSources};
+            crafts,       spellSources,   vendorOffers,  itemReputations,  reputationSources,
+            resolvedDrops, withheldLootItems};
 }
 
 CatalogPublisher::CatalogPublisher(CatalogSource source) : _source(std::move(source)) {}
@@ -82,14 +83,20 @@ bool CatalogPublisher::IsCurrent(std::shared_ptr<Published const> const& publish
     return false;
 }
 
+Generation CatalogPublisher::CurrentGeneration()
+{
+    auto const published = _published;
+    return published && IsCurrent(published) ? published->generation : Generation{};
+}
+
 std::optional<ItemSourceResult> CatalogPublisher::Lookup(std::uint32_t item, std::uint8_t effectiveStage,
-                                                         Access::Gates gates)
+                                                         Access::Gates gates, Access::CallerSourceFacts const* caller)
 {
     auto const published = _published;
     if (!published || effectiveStage >= Access::StageCount || !IsCurrent(published))
         return std::nullopt;
 
-    Access::Filter const filter{&published->index, effectiveStage, gates, nullptr, &published->proof};
+    Access::Filter const filter{&published->index, effectiveStage, gates, nullptr, &published->proof, caller};
     Access::Reach const reach = filter.ItemReach(item, 0);
     Master::SourceEntry source{};
     if (reach == Access::Reach::Reachable)

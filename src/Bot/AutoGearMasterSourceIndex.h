@@ -213,6 +213,14 @@ struct ReputationSourceRow
     std::uint32_t id = 0;  // creature entry or quest id
 };
 
+struct ResolvedDropRow
+{
+    std::uint32_t item;
+    std::uint32_t map;
+    std::uint8_t difficulty;
+    std::uint8_t sourceDifficulty;
+};
+
 struct WorldRows
 {
     std::span<LootRow const> creatureLoot{};
@@ -232,6 +240,8 @@ struct WorldRows
     std::span<VendorOfferRow const> vendorOffers{};
     std::span<ItemReputationRow const> itemReputations{};
     std::span<ReputationSourceRow const> reputationSources{};
+    std::span<ResolvedDropRow const> resolvedDrops{};
+    std::span<std::uint32_t const> withheldLootItems{};
 };
 
 struct VendorOffer
@@ -262,6 +272,7 @@ struct AccessEntry
     std::vector<std::pair<std::uint32_t, std::uint8_t>> spawned{};
     bool unattributed = false;
     bool container = false;
+    std::vector<std::uint32_t> fromContainers{};
     bool vendor = false;
     std::vector<std::uint32_t> quests{};     // quests that reward it, or teach the spell that makes it
     bool questUnstructured = false;          // a reward row without requirements (older callers)
@@ -454,6 +465,15 @@ private:
 
         void Run(std::map<std::uint32_t, SourceEntry>& entries, std::map<std::uint32_t, AccessEntry>& access)
         {
+            for (ResolvedDropRow const& drop : rows.resolvedDrops)
+            {
+                RaidBucket const raid = ClassifyBucket(drop.map, drop.difficulty);
+                Bucket const bucket = raid.verdict == Verdict::Raid && raid.heroic &&
+                    drop.sourceDifficulty != drop.difficulty ? Unattributed : Bucket{drop.map, drop.difficulty};
+                buckets[drop.item].insert(bucket);
+            }
+            for (std::uint32_t item : rows.withheldLootItems)
+                buckets[item].insert(Unattributed);
             for (SpawnRow const& spawn : rows.creatureSpawns)
                 for (std::uint8_t diff = 0; diff < DifficultyCount; ++diff)
                 {
@@ -514,6 +534,8 @@ private:
                 Expand(itemLoot, it->first, seen, items);
                 poisoned.insert(items.begin(), items.end());
                 containerItems.insert(items.begin(), items.end());
+                for (std::uint32_t item : items)
+                    access[item].fromContainers.push_back(it->first);
             }
             poisoned.insert(rows.vendorItems.begin(), rows.vendorItems.end());
             poisoned.insert(rows.questRewardItems.begin(), rows.questRewardItems.end());

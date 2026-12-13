@@ -71,7 +71,8 @@ int main()
     rows.creatureLoot.insert(rows.creatureLoot.end(), {{5, 350, 0}, {6, 351, 0}});
     rows.creatureSpawns.insert(rows.creatureSpawns.end(), {{5, 249, 4}, {6, 530, 1}});
     constexpr Access::CatalogStageMask allStages = (Access::CatalogStageMask{1} << Access::StageCount) - 1;
-    rows.proof.locations = {{{0, 0}, allStages}, {{309, 0}, allStages}, {{631, 0}, allStages}};
+    rows.proof.locations = {{{0, 0}, {allStages}}, {{309, 0}, {allStages}}, {{631, 0}, {allStages}}};
+    rows.proof.vendorLocations = {{4, {{0, 0}}}, {6, {{530, 0}}}};
     rows.vendorItems = {400, 413};
     rows.vendorOffers = {{4, 401, {100}}, {4, 402, {200}}, {4, 403, {999}}, {4, 404, {404}},
                          {4, 300, {}},    {4, 411, {}},    {4, 412, {411}}};

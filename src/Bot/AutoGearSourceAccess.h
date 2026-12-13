@@ -7,10 +7,13 @@
 #ifndef PLAYERBOTS_AUTOGEAR_SOURCE_ACCESS_H
 #define PLAYERBOTS_AUTOGEAR_SOURCE_ACCESS_H
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -168,26 +171,119 @@ using SourceLocation = std::pair<std::uint32_t, std::uint8_t>;
 using SourceLocations = std::vector<SourceLocation>;
 using VendorProofKey = std::tuple<std::uint32_t, std::uint32_t, std::array<std::uint32_t, 5>>;
 
+struct SourceLevels
+{
+    std::uint32_t min = 0;
+    std::uint32_t max = 0;
+
+    [[nodiscard]] bool Allows(std::uint32_t level) const
+    {
+        return (!min && !max) || (level && level >= min && (!max || level <= max));
+    }
+};
+
+enum class EntranceFact : std::uint8_t { Item, RewardedQuest, Achievement };
+enum class EntranceTeam : std::uint8_t { All, Alliance, Horde };
+
+struct EntranceRequirement
+{
+    EntranceFact fact;
+    EntranceTeam team;
+    std::uint32_t id;
+};
+
+struct CallerSourceFacts
+{
+    std::uint32_t level = 0;
+    std::uint32_t raceMask = 0;
+    std::uint32_t classMask = 0;
+    std::optional<EntranceTeam> team;
+    std::array<std::unordered_set<std::uint32_t>, 3> entranceFacts;
+    std::unordered_map<std::uint32_t, std::uint32_t> skills;
+    std::unordered_map<std::uint32_t, std::int32_t> reputation;
+    std::unordered_map<std::uint32_t, std::uint32_t> ranks;
+
+    [[nodiscard]] bool Meets(EntranceRequirement const& requirement) const
+    {
+        if (!team || *team == EntranceTeam::All)
+            return false;
+        if (requirement.team != EntranceTeam::All && requirement.team != *team)
+            return true;
+        auto const fact = static_cast<std::size_t>(requirement.fact);
+        return fact < entranceFacts.size() && entranceFacts[fact].contains(requirement.id);
+    }
+};
+
+struct LocationSourceProof
+{
+    CatalogStageMask stages = 0;
+    SourceLevels levels{};
+    std::vector<EntranceRequirement> entrance{};
+};
+
 struct QuestSourceLocations
 {
     SourceLocations starters;
     SourceLocations enders;
     CatalogStageMask eligibleStages = 0;
+    SourceLevels levels{};
+    std::uint32_t raceMask = 0;
+    std::uint32_t classMask = 0;
+    std::uint32_t requiredSkill = 0;
+    std::uint32_t skillRank = 0;
+    std::uint32_t minFaction = 0;
+    std::int32_t minStanding = 0;
+    std::uint32_t maxFaction = 0;
+    std::int32_t maxStanding = 0;
+
+    [[nodiscard]] bool Meets(CallerSourceFacts const& caller) const
+    {
+        if (!levels.Allows(caller.level) || (raceMask && !(raceMask & caller.raceMask)) ||
+            (classMask && !(classMask & caller.classMask)))
+            return false;
+        if (requiredSkill)
+        {
+            auto const value = caller.skills.find(requiredSkill);
+            if (value == caller.skills.end() || value->second < skillRank)
+                return false;
+        }
+        if (minFaction)
+        {
+            auto const value = caller.reputation.find(minFaction);
+            if (value == caller.reputation.end() || value->second < minStanding)
+                return false;
+        }
+        if (maxFaction)
+        {
+            auto const value = caller.reputation.find(maxFaction);
+            if (value == caller.reputation.end() || value->second >= maxStanding)
+                return false;
+        }
+        return true;
+    }
 };
 
-// Attestations belong to the catalogue generation. Set a stage bit only for requirements known to hold for all
-// callers at that stage. A map entry attestation does not certify conditions on an individual source row.
+// Stage evidence belongs to the catalogue generation. Personal facts are supplied per lookup.
+// An entry attestation does not certify conditions on an individual source row.
+struct ItemStandingRequirement
+{
+    std::uint32_t faction;
+    std::uint32_t rank;
+};
+
 struct CatalogAccessProof
 {
     // Includes entry requirements that the existing stage table cannot evaluate, such as attunements.
-    std::map<SourceLocation, CatalogStageMask> locations;
+    std::map<SourceLocation, LocationSourceProof> locations;
     std::map<std::uint32_t, QuestSourceLocations> quests;
     std::map<std::uint32_t, SourceLocations> gameObjects;
     // Certified vendor quantities, currencies and other requirements for an exact offer.
     std::map<VendorProofKey, CatalogStageMask> vendors;
+    std::map<std::uint32_t, SourceLocations> vendorLocations;
     // At least one trainer or automatic skill source with its teaching requirements proved.
     std::map<std::uint32_t, CatalogStageMask> taughtItems;
     std::unordered_set<std::uint32_t> itemsWithUnknownRequirements;
+    std::map<std::uint32_t, ItemStandingRequirement> itemStanding;
 };
 
 // The historical filter permits some unknown sources. An attached catalogue proof requires a positive route.
@@ -200,6 +296,7 @@ struct Filter
     // gearing checks thousands of candidates, so it reads this instead of walking quests each time.
     std::unordered_set<std::uint32_t> const* blocked = nullptr;
     CatalogAccessProof const* positiveProof = nullptr;
+    CallerSourceFacts const* caller = nullptr;
 
     bool Allows(std::uint32_t item) const
     {
@@ -219,9 +316,20 @@ struct Filter
         AccessEntry const* entry = index->FindAccess(item);
         if (!entry)
             return Reach::NoSource;
-        if (positiveProof && (entry->faction || positiveProof->itemsWithUnknownRequirements.contains(item)))
-            return Reach::Unknown;  // The legacy row does not carry the required rank.
-        if (entry->faction && FactionReach(entry->faction, depth + 1) == Reach::Locked)
+        if (positiveProof && positiveProof->itemsWithUnknownRequirements.contains(item))
+            return Reach::Unknown;
+        if (positiveProof && entry->faction)
+        {
+            auto const requirement = positiveProof->itemStanding.find(item);
+            if (!caller || requirement == positiveProof->itemStanding.end() || requirement->second.faction != entry->faction)
+                return Reach::Unknown;
+            auto const rank = caller->ranks.find(entry->faction);
+            if (rank == caller->ranks.end())
+                return Reach::Unknown;
+            if (rank->second < requirement->second.rank)
+                return Reach::Locked;
+        }
+        if (!positiveProof && entry->faction && FactionReach(entry->faction, depth + 1) == Reach::Locked)
             return Reach::Locked;  // whatever the source, the item needs reputation nobody can earn yet
         bool locked = false;
         bool unknown = entry->unattributed || entry->container ||
@@ -257,6 +365,10 @@ struct Filter
         for (std::uint32_t from : entry->fromItems)
             if (from != item && weigh(ItemReach(from, depth + 1)))
                 return Reach::Reachable;
+        if (positiveProof)
+            for (std::uint32_t from : entry->fromContainers)
+                if (from != item && weigh(ItemReach(from, depth + 1)))
+                    return Reach::Reachable;
         // A locked raid outweighs loot nobody can place. Recipes nobody can obtain add nothing.
         return locked ? Reach::Locked : unknown ? Reach::Unknown : Reach::NoSource;
     }
@@ -265,7 +377,13 @@ struct Filter
     // unspawned vendor (script-summoned) or a cost item without a known source is no evidence either way.
     Reach OfferReach(VendorOffer const& offer, std::uint32_t item, int depth) const
     {
-        Reach const where = CreatureReach(offer.vendor);
+        Reach where = CreatureReach(offer.vendor);
+        if (positiveProof)
+        {
+            auto const locations = positiveProof->vendorLocations.find(offer.vendor);
+            where = locations == positiveProof->vendorLocations.end() ? Reach::Unknown :
+                PlacementReach(locations->second);
+        }
         if (where == Reach::Locked)
             return Reach::Locked;
         bool unknown = where == Reach::Unknown ||
@@ -312,10 +430,21 @@ struct Filter
         auto const reach = SpawnReach(map, difficulty, effectiveStage, gates);
         if (!positiveProof || reach != Reach::Reachable)
             return reach;
-        return difficulty < PlayerbotsAutoGearMasterSource::DifficultyCount &&
-                       AttestsStage(positiveProof->locations, SourceLocation{map, difficulty})
-                   ? Reach::Reachable
-                   : Reach::Unknown;
+        auto const found = positiveProof->locations.find({map, difficulty});
+        if (difficulty >= PlayerbotsAutoGearMasterSource::DifficultyCount || found == positiveProof->locations.end() ||
+            !AtStage(found->second.stages))
+            return Reach::Unknown;
+        auto const& requirements = found->second;
+        if (!requirements.levels.Allows(caller ? caller->level : 0))
+            return caller && caller->level ? Reach::Locked : Reach::Unknown;
+        if (!requirements.entrance.empty())
+        {
+            if (!caller || !caller->team)
+                return Reach::Unknown;
+            if (!std::ranges::all_of(requirements.entrance, [&](auto const& requirement) { return caller->Meets(requirement); }))
+                return Reach::Locked;
+        }
+        return Reach::Reachable;
     }
 
     Reach PlacementReach(SourceLocations const& locations) const
@@ -378,7 +507,9 @@ struct Filter
                 unknown = true;
             else
             {
-                unknown |= !AtStage(locations->second.eligibleStages);
+                static CallerSourceFacts const unknownCaller{};
+                unknown |= !AtStage(locations->second.eligibleStages) ||
+                    !locations->second.Meets(caller ? *caller : unknownCaller);
                 if (locked(PlacementReach(locations->second.starters)) ||
                     locked(PlacementReach(locations->second.enders)))
                     return Reach::Locked;

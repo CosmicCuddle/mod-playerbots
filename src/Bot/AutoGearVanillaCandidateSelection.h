@@ -37,13 +37,11 @@ struct VanillaCandidateContext
 // The caller supplies a cap policy and a source filter for the same verified effective stage.
 // If using a blocked set, it must come from that filter's index, stage and gates.
 // Passing this prefilter only admits a row to consideration by the native equip checks.
-[[nodiscard]] inline bool PassesVanillaTemplatePrefilter(VanillaEquipmentCandidate const& candidate,
-                                                         VanillaCandidateContext const& context,
-                                                         PlayerbotsAutoGearSlots::Layout const& slots,
-                                                         PlayerbotsAutoGearSourceAccess::Filter const& sources)
+[[nodiscard]] inline bool PassesVanillaTemplateRules(VanillaEquipmentCandidate const& candidate,
+                                                     VanillaCandidateContext const& context,
+                                                     PlayerbotsAutoGearSlots::Layout const& slots)
 {
-    if (context.capInput.rawStage >= PlayerbotsAutoGearCap::TbcEntryStage ||
-        sources.effectiveStage != context.capInput.effectiveStage || !context.botLevel ||
+    if (context.capInput.rawStage >= PlayerbotsAutoGearCap::TbcEntryStage || !context.botLevel ||
         candidate.requiredLevel > context.botLevel)
         return false;
 
@@ -57,15 +55,23 @@ struct VanillaCandidateContext
             return PlayerbotsAutoGearExec::IsCombatSlot(candidate.slot) &&
                    PlayerbotsAutoGearSlots::SearchAtLevel(context.botLevel, candidate.slot, slots) &&
                    PlayerbotsAutoGearCap::AllowsRawItemLevel(candidate.itemLevel, cap.cap) &&
-                   candidate.quality <= context.qualityLimit && sources.Allows(candidate.entry);
+                   candidate.quality <= context.qualityLimit;
         case CommandForm::Bis:
             return PlayerbotsAutoGearSlots::AllowsBisSlot(context.botLevel, candidate.slot, slots) &&
                    PlayerbotsAutoGearExec::AllowsBisCandidate(candidate.slot, candidate.itemLevel, candidate.quality,
-                                                              cap.cap, context.qualityLimit) &&
-                   sources.Allows(candidate.entry);
+                                                              cap.cap, context.qualityLimit);
         default:
             return false;
     }
+}
+
+[[nodiscard]] inline bool PassesVanillaTemplatePrefilter(VanillaEquipmentCandidate const& candidate,
+                                                         VanillaCandidateContext const& context,
+                                                         PlayerbotsAutoGearSlots::Layout const& slots,
+                                                         PlayerbotsAutoGearSourceAccess::Filter const& sources)
+{
+    return sources.effectiveStage == context.capInput.effectiveStage &&
+           PassesVanillaTemplateRules(candidate, context, slots) && sources.Allows(candidate.entry);
 }
 
 [[nodiscard]] inline bool AllowsVanillaCandidate(VanillaEquipmentCandidate const& candidate,

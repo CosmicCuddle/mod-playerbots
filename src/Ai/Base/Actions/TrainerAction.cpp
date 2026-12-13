@@ -8,6 +8,7 @@
 #include "AiFactory.h"
 #include "BisListMgr.h"
 #include "BudgetValues.h"
+#include "CharacterCache.h"
 #include "Event.h"
 #include "PlayerbotFactory.h"
 #include "PlayerbotTextMgr.h"
@@ -286,6 +287,20 @@ bool MaintenanceAction::Execute(Event /*event*/)
     return true;
 }
 
+static bool IsVerifiedAutoGearRandomBot(Player* bot)
+{
+    auto const* session = bot ? bot->GetSession() : nullptr;
+    if (!session || session->GetPlayer() != bot || !session->IsHeadless() ||
+        session->PlayerLoading() || session->PlayerLogout() || !bot->IsInWorld())
+        return false;
+
+    uint32 const account = session->GetAccountId();
+    return account && account == sCharacterCache->GetCharacterAccountIdByGuid(bot->GetGUID()) &&
+           sPlayerbotAIConfig.IsInRandomAccountList(account) &&
+           sRandomPlayerbotMgr.IsRndBotTypeAccount(account) && !sRandomPlayerbotMgr.IsAddClassAccount(account) &&
+           sRandomPlayerbotMgr.IsRandomBot(bot);
+}
+
 bool BisGearAction::RunAutogearFallback(uint16 effectiveIlvl)
 {
     if (!sPlayerbotAIConfig.AutoGearCommand)
@@ -309,6 +324,15 @@ bool BisGearAction::RunAutogearFallback(uint16 effectiveIlvl)
     return true;
 }
 
+#ifdef COSMIC_PB64_NATIVE_AUTOGEAR
+static bool PreserveUntilNativeAutoGearWriter(PlayerbotAI* ai)
+{
+    ai->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+        "autogear_protected_writer_unavailable", "AutoGear is unavailable. Your equipment was preserved.", {}));
+    return false;
+}
+#endif
+
 bool BisGearAction::Execute(Event event)
 {
     if (!sPlayerbotAIConfig.AutoGearBisCommand)
@@ -319,11 +343,10 @@ bool BisGearAction::Execute(Event event)
         return false;
     }
 
-    if (!sPlayerbotAIConfig.AutoGearCommandAltBots &&
-        !sPlayerbotAIConfig.IsInRandomAccountList(bot->GetSession()->GetAccountId()))
+    if (!IsVerifiedAutoGearRandomBot(bot))
     {
         botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-            "bis_altbot_refused_error", "You cannot use bis on alt bots.", {}));
+            "autogear_verified_randombot_required", "AutoGear and BiS require a verified RandomBot.", {}));
         return false;
     }
 
@@ -334,6 +357,16 @@ bool BisGearAction::Execute(Event event)
         return false;
     }
 
+    if (event.getParam().find_first_not_of(" \t") != std::string::npos)
+    {
+        botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+            "autogear_manual_item_level_unavailable", "Use autogear bis without an item level.", {}));
+        return false;
+    }
+
+#ifdef COSMIC_PB64_NATIVE_AUTOGEAR
+    return PreserveUntilNativeAutoGearWriter(botAI);
+#endif
     if (sRandomPlayerbotMgr.IsSpecPvp(bot->GetGUID().GetCounter(), bot->getClass()))
     {
         botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
@@ -342,46 +375,6 @@ bool BisGearAction::Execute(Event event)
     }
 
     uint16 ilvl = static_cast<uint16>(sPlayerbotAIConfig.AutoGearScoreLimit);
-
-    // Optional explicit ilvl override: `/p autogear bis 55`.
-    // Garbage or out-of-range args are hard-rejected: no autogear fallback, no gear change.
-    std::string const param = event.getParam();
-    if (!param.empty())
-    {
-        unsigned long parsed = 0;
-        size_t pos = 0;
-        bool valid = false;
-        try
-        {
-            parsed = std::stoul(param, &pos);
-            valid = (parsed > 0 && pos == param.size() && parsed <= 0xFFFFu);
-        }
-        catch (...)
-        {
-            valid = false;
-        }
-
-        if (!valid)
-        {
-            std::map<std::string, std::string> phs;
-            phs["%param"] = param;
-            botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                "bis_invalid_arg_error",
-                "Invalid BiS ilvl argument '%param'. Use a positive integer.", phs));
-            return false;
-        }
-        if (parsed > static_cast<unsigned long>(sPlayerbotAIConfig.AutoGearScoreLimit))
-        {
-            std::map<std::string, std::string> phs;
-            phs["%requested"] = std::to_string(parsed);
-            phs["%limit"] = std::to_string(sPlayerbotAIConfig.AutoGearScoreLimit);
-            botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                "bis_arg_above_limit_error",
-                "BiS ilvl %requested exceeds AutoGearScoreLimit %limit, refusing", phs));
-            return false;
-        }
-        ilvl = static_cast<uint16>(parsed);
-    }
     uint8 cls = bot->getClass();
     uint8 tab = AiFactory::GetPlayerSpecTab(bot);
     uint8 faction = bot->GetTeamId() == TEAM_ALLIANCE ? 1 : 2;
@@ -575,11 +568,10 @@ bool AutoGearAction::Execute(Event event)
         return false;
     }
 
-    if (!sPlayerbotAIConfig.AutoGearCommandAltBots &&
-        !sPlayerbotAIConfig.IsInRandomAccountList(bot->GetSession()->GetAccountId()))
+    if (!IsVerifiedAutoGearRandomBot(bot))
     {
-        botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault("autogear_altbot_refused_error",
-                                                                          "You cannot use autogear on alt bots.", {}));
+        botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+            "autogear_verified_randombot_required", "AutoGear and BiS require a verified RandomBot.", {}));
         return false;
     }
 
@@ -599,7 +591,7 @@ bool AutoGearAction::Execute(Event event)
         param = param.substr(first, param.find_last_not_of(" \t") - first + 1);
 
     // 'reset' erases all equipped gear and regears from scratch instead of upgrading incrementally.
-    // It can be combined with a quality/ilvl argument: 'autogear reset green', 'autogear reset 200'.
+    // It can be combined with a quality colour or match.
     bool reset = false;
     if (param == "reset" || param.rfind("reset ", 0) == 0)
     {
@@ -609,93 +601,59 @@ bool AutoGearAction::Execute(Event event)
         param = start == std::string::npos ? "" : param.substr(start);
     }
 
-    if (!param.empty())
+    bool const match = param == "match";
+    uint32 const requestedQuality = !param.empty() && !match ? ChatHelper::parseItemQuality(param) : static_cast<uint32>(MAX_ITEM_QUALITY);
+    if (!param.empty() && !match && requestedQuality == MAX_ITEM_QUALITY)
     {
-        if (param == "match")
+        botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+            "autogear_option_requires_keyword",
+            "Use autogear, bis, reset, match, or a quality colour. Manual item levels are unavailable.", {}));
+        return false;
+    }
+
+#ifdef COSMIC_PB64_NATIVE_AUTOGEAR
+    return PreserveUntilNativeAutoGearWriter(botAI);
+#endif
+
+    if (match)
+    {
+        Player* master = GetMaster();
+        if (!master)
         {
-            Player* master = GetMaster();
-            if (!master)
-            {
-                botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                    "autogear_no_master_error", "I have no master to match gear with.", {}));
-                return false;
-            }
-
-            uint32 const requestedIlvl = GetWornItemLevelAverage(master);
-            if (requestedIlvl == 0)
-            {
-                botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                    "autogear_master_no_gear_error", "You have no gear equipped for me to match.", {}));
-                return false;
-            }
-
-            ilvl = (ilvlCap == 0) ? requestedIlvl : std::min(requestedIlvl, ilvlCap);
-            if (ilvlCap != 0 && requestedIlvl > ilvlCap)
-            {
-                std::map<std::string, std::string> phs;
-                phs["%limit"] = std::to_string(ilvlCap);
-                phs["%requested"] = std::to_string(requestedIlvl);
-                botAI->TellMaster(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                    "autogear_ilvl_capped_msg",
-                    "Config caps item level at %limit, gearing to that instead of %requested.", phs));
-            }
+            botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+                "autogear_no_master_error", "I have no master to match gear with.", {}));
+            return false;
         }
-        else if (ChatHelper::parseItemQuality(param) != MAX_ITEM_QUALITY)
+
+        uint32 const requestedIlvl = GetWornItemLevelAverage(master);
+        if (requestedIlvl == 0)
         {
-
-            uint32 const requestedQuality = std::max<uint32>(ChatHelper::parseItemQuality(param), ITEM_QUALITY_NORMAL);
-
-            quality = std::min(requestedQuality, qualityCap);
-            if (requestedQuality > qualityCap)
-            {
-                std::map<std::string, std::string> phs;
-                phs["%quality"] = ChatHelper::FormatItemQuality(qualityCap);
-                botAI->TellMaster(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                    "autogear_quality_capped_msg", "Config limits me to %quality quality, gearing to that.", phs));
-            }
+            botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+                "autogear_master_no_gear_error", "You have no gear equipped for me to match.", {}));
+            return false;
         }
-        else
+
+        ilvl = ilvlCap == 0 ? requestedIlvl : std::min(requestedIlvl, ilvlCap);
+        if (ilvlCap != 0 && requestedIlvl > ilvlCap)
         {
-            // Handle negative numbers, garbage, and numbers that are too large to fit in a uint32.
-            constexpr size_t MAX_ILVL_DIGITS = 5;
-            bool const digitsOnly = !param.empty() && param.size() <= MAX_ILVL_DIGITS &&
-                                    param.find_first_not_of("0123456789") == std::string::npos;
-            uint32 const requestedIlvl = digitsOnly ? static_cast<uint32>(std::stoul(param)) : 0;
-
-            if (!requestedIlvl)
-            {
-                std::map<std::string, std::string> phs;
-                phs["%param"] = param;
-                botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                    "autogear_invalid_arg_error",
-                    "Unknown autogear option '%param'. Use bis, reset, match, a quality "
-                    "(white, green, blue, purple, orange) or a positive item level number.",
-                    phs));
-                return false;
-            }
-
-            if (requestedIlvl <= ITEM_QUALITY_LEGENDARY)
-            {
-                std::map<std::string, std::string> phs;
-                phs["%param"] = param;
-                botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                    "autogear_quality_as_number_error",
-                    "'%param' looks like a quality. Numbers are item levels (e.g. 200); use a colour word "
-                    "for quality: white, green, blue, purple, orange.",
-                    phs));
-                return false;
-            }
-
-            ilvl = (ilvlCap == 0) ? requestedIlvl : std::min(requestedIlvl, ilvlCap);
-            if (ilvlCap != 0 && requestedIlvl > ilvlCap)
-            {
-                std::map<std::string, std::string> phs;
-                phs["%limit"] = std::to_string(ilvlCap);
-                phs["%requested"] = std::to_string(requestedIlvl);
-                botAI->TellMaster(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-                    "autogear_ilvl_capped_msg",
-                    "Config caps item level at %limit, gearing to that instead of %requested.", phs));
-            }
+            std::map<std::string, std::string> phs;
+            phs["%limit"] = std::to_string(ilvlCap);
+            phs["%requested"] = std::to_string(requestedIlvl);
+            botAI->TellMaster(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+                "autogear_ilvl_capped_msg", "Config caps item level at %limit, gearing to that instead of %requested.",
+                phs));
+        }
+    }
+    else if (requestedQuality != MAX_ITEM_QUALITY)
+    {
+        uint32 const clampedQuality = std::max<uint32>(requestedQuality, ITEM_QUALITY_NORMAL);
+        quality = std::min(clampedQuality, qualityCap);
+        if (clampedQuality > qualityCap)
+        {
+            std::map<std::string, std::string> phs;
+            phs["%quality"] = ChatHelper::FormatItemQuality(qualityCap);
+            botAI->TellMaster(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+                "autogear_quality_capped_msg", "Config limits me to %quality quality, gearing to that.", phs));
         }
     }
 
