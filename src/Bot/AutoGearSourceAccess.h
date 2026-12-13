@@ -185,6 +185,7 @@ struct CatalogAccessProof
     std::map<std::uint32_t, SourceLocations> gameObjects;
     // Certified vendor quantities, currencies and other requirements for an exact offer.
     std::map<VendorProofKey, CatalogStageMask> vendors;
+    std::map<std::uint32_t, SourceLocations> vendorLocations;
     // At least one trainer or automatic skill source with its teaching requirements proved.
     std::map<std::uint32_t, CatalogStageMask> taughtItems;
     std::unordered_set<std::uint32_t> itemsWithUnknownRequirements;
@@ -257,6 +258,10 @@ struct Filter
         for (std::uint32_t from : entry->fromItems)
             if (from != item && weigh(ItemReach(from, depth + 1)))
                 return Reach::Reachable;
+        if (positiveProof)
+            for (std::uint32_t from : entry->fromContainers)
+                if (from != item && weigh(ItemReach(from, depth + 1)))
+                    return Reach::Reachable;
         // A locked raid outweighs loot nobody can place. Recipes nobody can obtain add nothing.
         return locked ? Reach::Locked : unknown ? Reach::Unknown : Reach::NoSource;
     }
@@ -265,7 +270,13 @@ struct Filter
     // unspawned vendor (script-summoned) or a cost item without a known source is no evidence either way.
     Reach OfferReach(VendorOffer const& offer, std::uint32_t item, int depth) const
     {
-        Reach const where = CreatureReach(offer.vendor);
+        Reach where = CreatureReach(offer.vendor);
+        if (positiveProof)
+        {
+            auto const locations = positiveProof->vendorLocations.find(offer.vendor);
+            where = locations == positiveProof->vendorLocations.end() ? Reach::Unknown :
+                PlacementReach(locations->second);
+        }
         if (where == Reach::Locked)
             return Reach::Locked;
         bool unknown = where == Reach::Unknown ||

@@ -33,7 +33,8 @@ Master::WorldRows CatalogRows::View() const
 {
     return {creatureLoot, gameobjectLoot, referenceLoot, itemLoot,         creatures,        creatureSpawns,
             chests,       chestSpawns,    vendorItems,   questRewardItems, quests,           questChains,
-            crafts,       spellSources,   vendorOffers,  itemReputations,  reputationSources};
+            crafts,       spellSources,   vendorOffers,  itemReputations,  reputationSources,
+            resolvedDrops, withheldLootItems};
 }
 
 CatalogPublisher::CatalogPublisher(CatalogSource source) : _source(std::move(source)) {}
@@ -80,6 +81,12 @@ bool CatalogPublisher::IsCurrent(std::shared_ptr<Published const> const& publish
         return true;
     Invalidate();
     return false;
+}
+
+Generation CatalogPublisher::CurrentGeneration()
+{
+    auto const published = _published;
+    return published && IsCurrent(published) ? published->generation : Generation{};
 }
 
 std::optional<ItemSourceResult> CatalogPublisher::Lookup(std::uint32_t item, std::uint8_t effectiveStage,

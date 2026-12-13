@@ -25,7 +25,7 @@ namespace Access = PlayerbotsAutoGearSourceAccess;
 struct CatalogGeneration
 {
 };
-using Generation = std::shared_ptr<CatalogGeneration const>;
+using Generation = std::shared_ptr<void const>;
 
 enum class CatalogCategory : std::size_t
 {
@@ -61,6 +61,8 @@ struct CatalogRows
     std::vector<Master::VendorOfferRow> vendorOffers;
     std::vector<Master::ItemReputationRow> itemReputations;
     std::vector<Master::ReputationSourceRow> reputationSources;
+    std::vector<Master::ResolvedDropRow> resolvedDrops;
+    std::vector<std::uint32_t> withheldLootItems;
     Access::CatalogAccessProof proof;
 
     Master::WorldRows View() const;
@@ -124,6 +126,7 @@ public:
     explicit CatalogPublisher(CatalogSource source);
     PublicationResult Refresh(bool enabled = false);
     void Invalidate();
+    [[nodiscard]] Generation CurrentGeneration();
     [[nodiscard]] std::optional<ItemSourceResult> Lookup(std::uint32_t item, std::uint8_t effectiveStage,
                                                          Access::Gates gates);
 
