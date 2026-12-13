@@ -124,7 +124,7 @@ constexpr std::uint16_t DefaultLootMode = 1;
 using ReferencePath = std::set<std::uint32_t>;
 
 void VisitLoot(NativeLoot const& table, NativeLoot const& references, std::uint32_t root, bool ordinary,
-               ReferencePath& path, LootCandidates& items)
+               float referenceRate, ReferencePath& path, LootCandidates& items)
 {
     auto const [first, last] = table.equal_range(root);
     std::map<std::uint8_t, float> precedingChance;
@@ -154,13 +154,15 @@ void VisitLoot(NativeLoot const& table, NativeLoot const& references, std::uint3
         // A grouped reference's group belongs to its parent, not the referenced template.
         if (path.insert(row.reference).second)
         {
-            VisitLoot(references, references, row.reference, proved, path, items);
+            VisitLoot(references, references, row.reference, proved && (row.maxCount * referenceRate >= 1.0f),
+                      referenceRate, path, items);
             path.erase(row.reference);
         }
     }
 }
 
 using SpawnPlacements = std::unordered_map<std::uint32_t, CatalogPlacement const*>;
+using ObjectPlacements = std::unordered_map<std::uint32_t, CatalogGameObjectPlacement const*>;
 using RelationPlacements = std::map<std::uint32_t, Access::SourceLocations>;
 
 constexpr Access::CatalogStageMask VanillaStages = (Access::CatalogStageMask{1} << 8u) - 1u;
@@ -188,27 +190,30 @@ void ProjectLocations(CatalogWorldSources const& source, CatalogRows& rows)
 }
 
 void ProjectPlacements(CatalogWorldSources const& source, CatalogRows& rows, SpawnPlacements& creatures,
-                       SpawnPlacements& objects, RelationPlacements& questGivers, RelationPlacements& objectGivers)
+                       ObjectPlacements& objects, RelationPlacements& questGivers, RelationPlacements& objectGivers)
 {
     for (auto const& creature : source.placements.creatures)
         creatures.emplace(creature.placement.spawnId, &creature.placement);
     for (auto const& association : source.placements.creatureLoot)
     {
         auto const found = creatures.find(association.spawnId);
-        if (found == creatures.end() || !Ordinary(*found->second) || association.difficulty >= Master::DifficultyCount)
+        if (found == creatures.end() || !Ordinary(*found->second) || association.visibilityConditioned ||
+            association.difficulty >= Master::DifficultyCount)
             continue;
         auto const& place = *found->second;
-        rows.creatureSpawns.push_back(
-            {association.spawnEntry, place.mapId, static_cast<std::uint8_t>(1u << association.difficulty)});
-        if (association.npcFlags & NpcQuestGiver)
+        if (association.attackable)
+            rows.creatureSpawns.push_back(
+                {association.spawnEntry, place.mapId, static_cast<std::uint8_t>(1u << association.difficulty)});
+        if (association.factionUnrestricted && (association.npcFlags & NpcQuestGiver))
             questGivers[association.spawnEntry].emplace_back(place.mapId, association.difficulty);
-        if (association.npcFlags & NpcVendor)
+        if (association.factionUnrestricted && association.vendorGossipUnrestricted &&
+            (association.npcFlags & NpcVendor))
             rows.proof.vendorLocations[association.spawnEntry].emplace_back(place.mapId, association.difficulty);
     }
     for (auto const& object : source.placements.gameObjects)
     {
-        objects.emplace(object.placement.spawnId, &object.placement);
-        if (Ordinary(object.placement))
+        objects.emplace(object.placement.spawnId, &object);
+        if (Ordinary(object.placement) && !object.visibilityConditioned)
         {
             AddSourceLocations(rows.proof.gameObjects[object.entry], object.placement);
             if (object.questGiver)
@@ -218,14 +223,14 @@ void ProjectPlacements(CatalogWorldSources const& source, CatalogRows& rows, Spa
 }
 
 void ProjectLoot(CatalogWorldSources const& source, CatalogRows& rows, SpawnPlacements const& creatures,
-                 SpawnPlacements const& objects)
+                 ObjectPlacements const& objects)
 {
     auto const references = IndexLoot(source.startup->referenceLoot);
     auto const project = [&](NativeLoot const& table, std::uint32_t root, std::optional<Master::ResolvedDropRow> drop)
     {
         LootCandidates items;
         ReferencePath path;
-        VisitLoot(table, references, root, drop.has_value(), path, items);
+        VisitLoot(table, references, root, drop.has_value(), source.referenceLootRate, path, items);
         for (auto item : items.ordinary)
         {
             auto row = *drop;
@@ -242,7 +247,8 @@ void ProjectLoot(CatalogWorldSources const& source, CatalogRows& rows, SpawnPlac
         if (!association.lootId || !*association.lootId)
             continue;
         auto const place = creatures.find(association.spawnId);
-        if (place == creatures.end() || !Ordinary(*place->second) || association.difficulty >= Master::DifficultyCount)
+        if (place == creatures.end() || !Ordinary(*place->second) || association.visibilityConditioned ||
+            !association.attackable || association.difficulty >= Master::DifficultyCount)
         {
             project(creatureLoot, *association.lootId, std::nullopt);
             continue;
@@ -252,12 +258,10 @@ void ProjectLoot(CatalogWorldSources const& source, CatalogRows& rows, SpawnPlac
                 Master::ResolvedDropRow{0, place->second->mapId, association.difficulty, association.sourceDifficulty});
     }
     for (auto const& encounter : source.placements.encounterLoot)
-        if (encounter.lootId && *encounter.lootId && encounter.difficulty < Master::DifficultyCount)
+        if (encounter.lootId && *encounter.lootId)
         {
             located.insert(*encounter.lootId);
-            project(creatureLoot, *encounter.lootId,
-                    Master::ResolvedDropRow{0, encounter.mapId, static_cast<std::uint8_t>(encounter.difficulty),
-                                            encounter.sourceDifficulty});
+            project(creatureLoot, *encounter.lootId, std::nullopt);
         }
     for (auto it = creatureLoot.begin(); it != creatureLoot.end(); it = creatureLoot.upper_bound(it->first))
         if (!located.contains(it->first))
@@ -270,15 +274,17 @@ void ProjectLoot(CatalogWorldSources const& source, CatalogRows& rows, SpawnPlac
         if (!chest.lootId || !*chest.lootId)
             continue;
         auto const place = objects.find(chest.spawnId);
-        if (place == objects.end() || !Ordinary(*place->second) || chest.lockId || chest.questId)
+        if (place == objects.end() || !Ordinary(place->second->placement) || place->second->visibilityConditioned ||
+            chest.lockId || chest.questId)
         {
             project(chestLoot, *chest.lootId, std::nullopt);
             continue;
         }
         located.insert(*chest.lootId);
         for (std::uint8_t diff = 0; diff < Master::DifficultyCount; ++diff)
-            if (place->second->spawnMask & (1u << diff))
-                project(chestLoot, *chest.lootId, Master::ResolvedDropRow{0, place->second->mapId, diff, diff});
+            if (place->second->placement.spawnMask & (1u << diff))
+                project(chestLoot, *chest.lootId,
+                        Master::ResolvedDropRow{0, place->second->placement.mapId, diff, diff});
     }
     for (auto it = chestLoot.begin(); it != chestLoot.end(); it = chestLoot.upper_bound(it->first))
         if (!located.contains(it->first))
@@ -292,7 +298,7 @@ void ProjectLoot(CatalogWorldSources const& source, CatalogRows& rows, SpawnPlac
         auto const root = it->first;
         LootCandidates items;
         ReferencePath path;
-        VisitLoot(containers, references, root, located.contains(root), path, items);
+        VisitLoot(containers, references, root, located.contains(root), source.referenceLootRate, path, items);
         for (auto item : items.ordinary)
             rows.itemLoot.push_back({root, item, 0});
         rows.withheldLootItems.insert(rows.withheldLootItems.end(), items.withheld.begin(), items.withheld.end());
@@ -432,11 +438,8 @@ void ProjectAcquisition(CatalogWorldSources const& source, CatalogRows& rows)
     }
     for (auto const& quest : source.acquisition.quests)
         if (quest.rewardSpell && *quest.rewardSpell)
-        {
-            bool const proved =
-                rows.proof.quests.contains(quest.questId) && rows.proof.quests.at(quest.questId).eligibleStages;
-            add(*quest.rewardSpell, proved ? Master::SpellSource::Quest : Master::SpellSource::Taught, quest.questId);
-        }
+            // A reward can teach a recipe with separate usability and reagent requirements.
+            add(*quest.rewardSpell, Master::SpellSource::Taught, 0);
 }
 }  // namespace
 
@@ -456,7 +459,8 @@ CatalogFrame CaptureNativeCatalogFrame()
     }
 
     auto& rows = frame.rows;
-    SpawnPlacements creatures, objects;
+    SpawnPlacements creatures;
+    ObjectPlacements objects;
     RelationPlacements questGivers, objectGivers;
     ProjectLocations(*source, rows);
     ProjectPlacements(*source, rows, creatures, objects, questGivers, objectGivers);

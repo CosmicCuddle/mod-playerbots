@@ -643,7 +643,8 @@ bool AutoGearAction::Execute(Event event)
     }
 
 #ifdef COSMIC_PB64_NATIVE_AUTOGEAR
-    return PreserveUntilNativeAutoGearWriter(botAI);
+    if (!reset && param.empty())
+        return PreserveUntilNativeAutoGearWriter(botAI);
 #endif
 
     std::map<std::string, std::string> announcePhs;

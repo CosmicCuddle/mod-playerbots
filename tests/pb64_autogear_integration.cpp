@@ -44,7 +44,9 @@ int main()
     auto& placement = fixtureObjects.placement.emplace();
     placement.creatures = {{{1, 0, 1, 1, CatalogPlacementProvenance::Ordinary, {}}, {21, 0, 0}},
                            {{2, 33, 1, 1, CatalogPlacementProvenance::Ordinary, {}}, {23, 0, 0}}};
-    placement.creatureLoot = {{1, 0, 21, 21, 0x82, 21}, {1, 0, 22, 22, 0, 0}, {2, 0, 23, 23, 0, 23}};
+    placement.creatureLoot = {{1, 0, 21, 21, 0x82, 21, 0, false, false, false, true},
+                              {1, 0, 22, 22, 0, 0},
+                              {2, 0, 23, 23, 0, 23, 0, false, false, false, true}};
     placement.gameObjects = {{{3, 0, 1, 1, CatalogPlacementProvenance::Ordinary, {}}, 31, true},
                              {{4, 0, 1, 1, CatalogPlacementProvenance::Ordinary, {}}, 32, false}};
     placement.chestLoot = {{3, 24, 0, 0}, {4, 25, 1, 0}};
@@ -82,9 +84,9 @@ int main()
     RecordCatalogConditionLoad({.bufferedRows = 0, .finished = true});
     CaptureCatalogWorldSources();
     CHECK(publisher.Refresh(true).status == Catalog::CatalogStatus::Ready);
-    for (uint32 item : {40, 43, 49, 61, 80, 81, 91, 94})
+    for (uint32 item : {40, 43, 49, 61, 80, 81, 91})
         CHECK(publisher.Lookup(item, 0, {})->Eligible());
-    for (uint32 item : {41, 42, 44, 45, 46, 50, 62, 63, 71, 95, 97, 98})
+    for (uint32 item : {41, 42, 44, 45, 46, 50, 62, 63, 71, 94, 95, 97, 98})
         CHECK(!publisher.Lookup(item, 0, {})->Eligible());
     CHECK(publisher.Lookup(44, 0, {})->reach == Reach::Unknown);
 
@@ -119,8 +121,14 @@ int main()
     Selection::VanillaEquipmentCandidate cannotEquip = helm;
     cannotEquip.usable = false;
     auto check = [&](std::span<Selection::VanillaEquipmentCandidate const> candidates)
-    { return Selection::ValidateVanillaCommandCandidates(publisher, generation, context, slots, {}, candidates); };
+    {
+        return Selection::ValidateVanillaCommandCandidates(publisher, generation, context, commander, slots, {},
+                                                           candidates);
+    };
     CHECK(check(std::span{&helm, 1}));
+    commander.level = 59;
+    CHECK(!check(std::span{&helm, 1}));
+    commander.level = 60;
     CHECK(!check(duplicateSlot));
     CHECK(!check(std::span{&conditional, 1}));
     CHECK(!check(std::span{&cannotEquip, 1}));
@@ -135,5 +143,39 @@ int main()
     CaptureCatalogWorldSources();
     CHECK(publisher.Refresh(true).status == Catalog::CatalogStatus::Ready);
     CHECK(!check(std::span{&helm, 1}));
+    InvalidateCatalogWorldSources();
+    fixtureWorld.referenceRate = 0.0f;
+    fixtureConditions.vendorWide = true;
+    fixtureConditions.hiddenSpawn = 3;
+    CaptureCatalogWorldSources();
+    CHECK(publisher.Refresh(true).status == Catalog::CatalogStatus::Ready);
+    for (uint32 item : {43, 49, 61, 91})
+        CHECK(!publisher.Lookup(item, 0, {})->Eligible());
+    CHECK(publisher.Lookup(40, 0, {})->Eligible());
+
+    InvalidateCatalogWorldSources();
+    fixtureWorld.referenceRate = 1.0f;
+    fixtureConditions.vendorWide = false;
+    fixtureConditions.hiddenSpawn = 0;
+    sFactionTemplateStore.row.hostile = true;
+    CaptureCatalogWorldSources();
+    CHECK(publisher.Refresh(true).status == Catalog::CatalogStatus::Ready);
+    CHECK(!publisher.Lookup(61, 0, {})->Eligible());
+    CHECK(!publisher.Lookup(91, 0, {})->Eligible());
+    CHECK(publisher.Lookup(49, 0, {})->Eligible());
+
+    InvalidateCatalogWorldSources();
+    fixtureObjects.access.items.clear();
+    fixtureObjects.entrance = false;
+    CaptureCatalogWorldSources();
+    CHECK(publisher.Refresh(true).status == Catalog::CatalogStatus::Ready);
+    CHECK(!publisher.Lookup(45, 0, {})->Eligible());
+
+    InvalidateCatalogWorldSources();
+    fixtureObjects.entrance = true;
+    CaptureCatalogWorldSources();
+    CHECK(publisher.Refresh(true).status == Catalog::CatalogStatus::Ready);
+    CHECK(publisher.Lookup(45, 0, {})->Eligible());
+
     std::cout << "Native catalogue, preserved source constraints, and Vanilla candidate admission passed\n";
 }
