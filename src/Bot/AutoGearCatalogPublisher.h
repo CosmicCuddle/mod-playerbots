@@ -128,7 +128,7 @@ public:
     void Invalidate();
     [[nodiscard]] Generation CurrentGeneration();
     [[nodiscard]] std::optional<ItemSourceResult> Lookup(std::uint32_t item, std::uint8_t effectiveStage,
-                                                         Access::Gates gates);
+                                                         Access::Gates gates, Access::CallerSourceFacts const* caller = nullptr);
 
 private:
     struct Published

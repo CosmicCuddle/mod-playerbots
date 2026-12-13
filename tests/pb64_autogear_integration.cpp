@@ -10,6 +10,9 @@
 #include "AutoGearNativeCatalog.h"
 #include "AutoGearVanillaCommandPlan.h"
 #include "CoreFixtureState.h"
+#include "Item.h"
+#include "ScriptMgr.h"
+#include "WorldSession.h"
 
 #define CHECK(expr)                                         \
     do                                                      \
@@ -57,6 +60,7 @@ int main()
     acquisition.ordinaryTrainerSpells.emplace();
     acquisition.items.push_back({71, 0, 0, 0, 0, 0, 0, {}});
     acquisition.items.push_back({40, 0, 0, 0, 0, 0, 0, {}});
+    acquisition.items.push_back({48, 0, 0, 0, 0, 47, 5, {}});
     CatalogQuestAcquisition quest{};
     quest.questId = 21;
     quest.provenance = CatalogQuestProvenance::OrdinaryStarter;
@@ -70,15 +74,38 @@ int main()
     quest.fixedRewards.front().itemId = 95;
     quest.rewardSpell.reset();
     acquisition.quests.push_back(quest);
+    quest.questId = 24;
+    quest.prerequisiteQuests.clear();
+    quest.fixedRewards.front().itemId = 99;
+    quest.minLevel = 20;
+    quest.maxLevel = 50;
+    quest.raceMask = 1;
+    quest.classMask = 8;
+    quest.requiredSkill = 164;
+    quest.requiredSkillRank = 75;
+    quest.requiredMinFaction = 47;
+    quest.requiredMinStanding = 3000;
+    quest.requiredMaxFaction = 47;
+    quest.requiredMaxStanding = 9000;
+    acquisition.quests.push_back(quest);
     acquisition.questStarters = {{21, 21, 0, CatalogQuestSourceKind::Creature},
-                                 {22, 21, 0, CatalogQuestSourceKind::Creature}};
+                                 {22, 21, 0, CatalogQuestSourceKind::Creature},
+                                 {24, 21, 0, CatalogQuestSourceKind::Creature}};
     fixtureObjects.questEnders = {{21, 31, 0, CatalogQuestSourceKind::GameObject},
-                                  {22, 31, 0, CatalogQuestSourceKind::GameObject}};
+                                  {22, 31, 0, CatalogQuestSourceKind::GameObject},
+                                  {24, 31, 0, CatalogQuestSourceKind::GameObject}};
     acquisition.spells = {{92, 0, CatalogSpellEffectKind::CreateItem, 98},
                           {93, 0, CatalogSpellEffectKind::CreateItem, 94},
                           {96, 0, CatalogSpellEffectKind::CreateItem, 97}};
     acquisition.skillSpells.push_back({1, 5, 96, 0, 1, 0, 0, 0, true});
-    fixtureObjects.access.items.push_back(88);
+    ProgressionRequirement const key{88, TEAM_ALLIANCE};
+    ProgressionRequirement const reward{89, TEAM_NEUTRAL};
+    ProgressionRequirement const achievement{90, TEAM_HORDE};
+    fixtureObjects.access.items.push_back(&key);
+    fixtureObjects.access.quests.push_back(&reward);
+    fixtureObjects.access.achievements.push_back(&achievement);
+    fixtureObjects.access.levelMin = 18;
+    fixtureObjects.access.levelMax = 50;
 
     Catalog::CatalogPublisher publisher{Catalog::MakeNativeCatalogSource()};
     CHECK(publisher.Refresh().status == Catalog::CatalogStatus::Disabled);
@@ -86,14 +113,26 @@ int main()
     RecordCatalogConditionLoad({.bufferedRows = 0, .finished = true});
     CaptureCatalogWorldSources();
     CHECK(publisher.Refresh(true).status == Catalog::CatalogStatus::Ready);
-    for (uint32 item : {40, 43, 48, 49, 61, 80, 81, 91})
+    for (uint32 item : {40, 43, 49, 61, 80, 81, 91})
         CHECK(publisher.Lookup(item, 0, {})->Eligible());
     for (uint32 item : {41, 42, 44, 45, 46, 50, 62, 63, 71, 94, 95, 97, 98})
         CHECK(!publisher.Lookup(item, 0, {})->Eligible());
     CHECK(publisher.Lookup(44, 0, {})->reach == Reach::Unknown);
+    CHECK(!publisher.Lookup(48, 0, {})->Eligible());
 
     using Selection::CommandForm;
-    Selection::VerifiedVanillaCommander commander{60, 1, 1, 33, 70};
+    auto makeCommander = [&](uint32 level, uint8 stage, uint32 levelingAverage, uint32 occupiedSlotAverage)
+    {
+        Selection::VerifiedVanillaCommander result;
+        result.sourceFacts.level = level;
+        result.rawStage = stage;
+        result.effectiveStage = stage;
+        result.levelingAverage = levelingAverage;
+        result.occupiedSlotAverage = occupiedSlotAverage;
+        result.generation = publisher.CurrentGeneration();
+        return result;
+    };
+    auto commander = makeCommander(60, 1, 33, 70);
     auto cap = [&](CommandForm form, uint32 limit = 0)
     { return Selection::ResolveCommandEligibility(form, Selection::VanillaCommandCap(form, commander, limit)); };
     CHECK(cap(CommandForm::Plain).cap == 70);
@@ -104,13 +143,13 @@ int main()
     CHECK(cap(CommandForm::Bis).cap == 78);
     commander.rawStage = commander.effectiveStage = 0;
     CHECK(cap(CommandForm::Plain).cap == 66);
-    commander.level = 59;
+    commander.sourceFacts.level = 59;
     CHECK(cap(CommandForm::Plain).cap == 33 && cap(CommandForm::Bis).cap == 33);
     commander.levelingAverage = 0;
     CHECK(cap(CommandForm::Bis).preserve);
-    commander = {70, 8, 8, 33, 70};
+    commander = makeCommander(70, 8, 33, 70);
     CHECK(cap(CommandForm::Plain).preserve);
-    commander = {60, 1, 1, 33, 70};
+    commander = makeCommander(60, 1, 33, 70);
 
     PlayerbotsAutoGearSlots::Layout const slots{0, 1, 3, 4, 6, 7, 10, 11, 12, 13, 15, 16, 17, 18};
     auto form = CommandForm::Plain;
@@ -127,9 +166,9 @@ int main()
                                                            candidates);
     };
     CHECK(check(std::span{&helm, 1}));
-    commander.level = 59;
+    commander.sourceFacts.level = 59;
     CHECK(!check(std::span{&helm, 1}));
-    commander.level = 60;
+    commander.sourceFacts.level = 60;
     CHECK(!check(duplicateSlot));
     CHECK(!check(std::span{&conditional, 1}));
     CHECK(!check(std::span{&cannotEquip, 1}));
@@ -139,7 +178,87 @@ int main()
     form = CommandForm::Bis;
     CHECK(check(std::span{&tooHigh, 1}));
 
+    Player player;
+    WorldSession session;
+    player.session = &session;
+    session.player = &player;
+    player.level = 30;
+    Item item{40};
+    player.equipment.fill(&item);
+    Selection::VanillaEquipmentCandidate const gatedDrop{45, 32, 20, 4, 0, true};
+    Selection::VanillaEquipmentCandidate const gatedReward{99, 32, 20, 4, 1, true};
+    Selection::VanillaEquipmentCandidate const standingDrop{48, 32, 20, 4, 1, true};
+    auto native = [&](Selection::VanillaEquipmentCandidate const& candidate, uint32 limit = 0)
+    {
+        return Selection::ValidateNativeVanillaCommandCandidates(player, publisher, generation, CommandForm::Plain,
+                                                                 limit, 60, 4, slots, {}, std::span{&candidate, 1});
+    };
+
+    CHECK(!native(gatedDrop));
+    player.ownedItems.insert(88);
+    CHECK(!native(gatedDrop));
+    player.rewardedQuests.insert(89);
+    CHECK(!native(gatedDrop, 31));
+    CHECK(native(gatedDrop));  // An Alliance caller is unaffected by the Horde-only achievement.
+    player.level = 17;
+    CHECK(!native(gatedDrop));
+    player.level = 51;
+    CHECK(!native(gatedDrop));
+    player.level = 30;
+    player.team = TEAM_HORDE;
+    CHECK(!native(gatedDrop));
+    player.achievements.insert(90);
+    CHECK(native(gatedDrop));
+
+    CHECK(!native(gatedReward));
+    player.skills.emplace(164, 75);
+    player.reputation.values.emplace(47, 2999);
+    CHECK(!native(standingDrop));
+    player.reputation.values[47] = 3000;
+    CHECK(native(standingDrop));
+    CHECK(!native(gatedReward));  // Wrong race and class.
+    player.race = 1;
+    player.raceMask = 1;
+    CHECK(!native(gatedReward));
+    player.classMask = 8;
+    CHECK(native(gatedReward));
+    player.skills[164] = 74;
+    CHECK(!native(gatedReward));
+    player.skills[164] = 75;
+    player.reputation.values[47] = 9000;
+    CHECK(!native(gatedReward));
+    player.reputation.values[47] = 8999;
+    CHECK(native(gatedReward));
+    player.level = 51;
+    CHECK(!native(gatedReward));
+    player.level = 30;
+
+    session.headless = true;
+    CHECK(!native(gatedReward));
+    session.headless = false;
+    session.loggingOut = true;
+    CHECK(!native(gatedReward));
+    session.loggingOut = false;
+    session.loading = true;
+    CHECK(!native(gatedReward));
+    session.loading = false;
+    session.player = nullptr;
+    CHECK(!native(gatedReward));
+    session.player = &player;
+    fixtureProgression.known = false;
+    CHECK(!native(gatedReward));
+    fixtureProgression.known = true;
+    CHECK(native(gatedReward));
+    player.race = 10;
+    CHECK(!native(gatedReward));
+    player.race = 1;
+
+    fixtureProgression.retireOnRead = true;
+    CHECK(!native(gatedReward));
+    fixtureProgression.retireOnRead = false;
+
     InvalidateCatalogWorldSources();
+    CHECK(!native(gatedReward));
     CHECK(!check(std::span{&helm, 1}));
     CHECK(!publisher.Lookup(40, 0, {}));
     CaptureCatalogWorldSources();
@@ -168,6 +287,10 @@ int main()
 
     InvalidateCatalogWorldSources();
     fixtureObjects.access.items.clear();
+    fixtureObjects.access.quests.clear();
+    fixtureObjects.access.achievements.clear();
+    fixtureObjects.access.levelMin = 0;
+    fixtureObjects.access.levelMax = 0;
     fixtureObjects.entrance = false;
     CaptureCatalogWorldSources();
     CHECK(publisher.Refresh(true).status == Catalog::CatalogStatus::Ready);

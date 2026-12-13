@@ -101,7 +101,7 @@ NativeCatalogEvidence CaptureNativeCatalogEvidence()
     return evidence;
 }
 
-#if __has_include("CatalogWorldSources.h")
+#if defined(COSMIC_PB65_CALLER_SOURCE_CATALOG) && COSMIC_PB65_CALLER_SOURCE_CATALOG == 1
 namespace
 {
 using NativeLoot = std::multimap<std::uint32_t, LootCatalogRow const*>;
@@ -193,9 +193,15 @@ void ProjectLocations(CatalogWorldSources const& source, CatalogRows& rows)
 {
     for (auto const& context : source.locations)
         if (!context.expansion && !context.constrained && context.minLevel <= 60 &&
-            (!context.maxLevel || context.maxLevel >= 60) && context.difficulty == 0 &&
+            (!context.maxLevel || context.maxLevel >= context.minLevel) && context.difficulty == 0 &&
             ((context.map == 0 || context.map == 1) || (context.dungeon && !context.raid)))
-            rows.proof.locations[{context.map, context.difficulty}] = VanillaStages;
+        {
+            Access::LocationSourceProof proof{VanillaStages, {context.minLevel, context.maxLevel}};
+            for (auto const& requirement : context.personal)
+                proof.entrance.push_back({static_cast<Access::EntranceFact>(requirement.fact),
+                                          static_cast<Access::EntranceTeam>(requirement.team), requirement.id});
+            rows.proof.locations.emplace(Access::SourceLocation{context.map, context.difficulty}, std::move(proof));
+        }
 }
 
 void ProjectPlacements(CatalogWorldSources const& source, CatalogRows& rows, SpawnPlacements& creatures,
@@ -374,11 +380,10 @@ void ProjectQuests(CatalogWorldSources const& source, CatalogRows& rows, Relatio
                                                     { return requirement > 0 && requirement == quest.previousQuest; });
         if (proof == rows.proof.quests.end() || proof->second.starters.empty() || proof->second.enders.empty() ||
             quest.disabled || quest.provenance != CatalogQuestProvenance::OrdinaryStarter ||
-            quest.requiresExplorationOrScript || quest.seasonalEventId || quest.requiredSkill ||
-            quest.requiredMinFaction || quest.requiredMaxFaction || quest.raceMask || quest.classMask ||
-            quest.minLevel > 60 || (quest.maxLevel && quest.maxLevel < 60) || quest.exclusiveGroup ||
-            quest.breadcrumbFor || !knownChain || !quest.prerequisiteChainQuests.empty() || quest.repeatable ||
-            quest.sourceSpell || conditional.contains(quest.questId) || quest.previousQuest < 0)
+            quest.requiresExplorationOrScript || quest.seasonalEventId || quest.minLevel > 60 ||
+            (quest.maxLevel && quest.maxLevel < quest.minLevel) || quest.exclusiveGroup || quest.breadcrumbFor ||
+            !knownChain || !quest.prerequisiteChainQuests.empty() || quest.repeatable || quest.sourceSpell ||
+            conditional.contains(quest.questId) || quest.previousQuest < 0)
             continue;
         Master::QuestRow row{};
         row.id = quest.questId;
@@ -402,7 +407,17 @@ void ProjectQuests(CatalogWorldSources const& source, CatalogRows& rows, Relatio
         }
         if (!complete)
             continue;
-        proof->second.eligibleStages = VanillaStages;
+        auto& requirements = proof->second;
+        requirements.eligibleStages = VanillaStages;
+        requirements.levels = {quest.minLevel, quest.maxLevel};
+        requirements.raceMask = quest.raceMask;
+        requirements.classMask = quest.classMask;
+        requirements.requiredSkill = quest.requiredSkill;
+        requirements.skillRank = quest.requiredSkillRank;
+        requirements.minFaction = quest.requiredMinFaction;
+        requirements.minStanding = quest.requiredMinStanding;
+        requirements.maxFaction = quest.requiredMaxFaction;
+        requirements.maxStanding = quest.requiredMaxStanding;
         rows.quests.push_back(row);
         rows.questChains.push_back({quest.questId, quest.previousQuest, 0, false});
     }
@@ -440,7 +455,11 @@ void ProjectAcquisition(CatalogWorldSources const& source, CatalogRows& rows)
     for (auto const& item : source.acquisition.items)
     {
         if (item.requiredReputationFaction)
+        {
             rows.itemReputations.push_back({item.itemId, item.requiredReputationFaction});
+            rows.proof.itemStanding.emplace(item.itemId, Access::ItemStandingRequirement{item.requiredReputationFaction,
+                                                                                         item.requiredReputationRank});
+        }
         if (item.requiredSkill || item.requiredSpell)
             rows.proof.itemsWithUnknownRequirements.insert(item.itemId);
         for (auto const& spell : item.spells)
@@ -503,13 +522,15 @@ CatalogFrame CaptureNativeCatalogFrame()
 
 CatalogSource MakeNativeCatalogSource()
 {
-#if __has_include("CatalogWorldSources.h")
+#if defined(COSMIC_PB65_CALLER_SOURCE_CATALOG) && COSMIC_PB65_CALLER_SOURCE_CATALOG == 1
     return {[] { return CaptureNativeCatalogFrame(); }, [] { return Generation{GetCatalogWorldSources()}; }};
 #else
     return {[]
             {
                 CatalogFrame frame;
                 frame.problems = CaptureNativeCatalogEvidence().problems;
+                if (frame.problems.empty())
+                    frame.problems.push_back(CatalogProblem::CombinedGenerationMissing);
                 return frame;
             },
             [] { return Generation{}; }};

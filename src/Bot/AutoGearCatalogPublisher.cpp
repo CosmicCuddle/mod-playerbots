@@ -90,13 +90,13 @@ Generation CatalogPublisher::CurrentGeneration()
 }
 
 std::optional<ItemSourceResult> CatalogPublisher::Lookup(std::uint32_t item, std::uint8_t effectiveStage,
-                                                         Access::Gates gates)
+                                                         Access::Gates gates, Access::CallerSourceFacts const* caller)
 {
     auto const published = _published;
     if (!published || effectiveStage >= Access::StageCount || !IsCurrent(published))
         return std::nullopt;
 
-    Access::Filter const filter{&published->index, effectiveStage, gates, nullptr, &published->proof};
+    Access::Filter const filter{&published->index, effectiveStage, gates, nullptr, &published->proof, caller};
     Access::Reach const reach = filter.ItemReach(item, 0);
     Master::SourceEntry source{};
     if (reach == Access::Reach::Reachable)
