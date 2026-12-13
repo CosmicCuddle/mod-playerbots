@@ -297,7 +297,8 @@ static bool IsVerifiedAutoGearRandomBot(Player* bot)
     uint32 const account = session->GetAccountId();
     return account && account == sCharacterCache->GetCharacterAccountIdByGuid(bot->GetGUID()) &&
            sPlayerbotAIConfig.IsInRandomAccountList(account) &&
-           sRandomPlayerbotMgr.IsRandomBot(bot) && !sRandomPlayerbotMgr.IsAddclassBot(bot);
+           sRandomPlayerbotMgr.IsRndBotTypeAccount(account) && !sRandomPlayerbotMgr.IsAddClassAccount(account) &&
+           sRandomPlayerbotMgr.IsRandomBot(bot);
 }
 
 bool BisGearAction::RunAutogearFallback(uint16 effectiveIlvl)
@@ -356,13 +357,6 @@ bool BisGearAction::Execute(Event event)
         return false;
     }
 
-    if (sRandomPlayerbotMgr.IsSpecPvp(bot->GetGUID().GetCounter(), bot->getClass()))
-    {
-        botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
-            "bis_pvp_refused_error", "bis is PvE only, bot is configured as PvP.", {}));
-        return false;
-    }
-
     if (event.getParam().find_first_not_of(" \t") != std::string::npos)
     {
         botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
@@ -373,6 +367,13 @@ bool BisGearAction::Execute(Event event)
 #ifdef COSMIC_PB64_NATIVE_AUTOGEAR
     return PreserveUntilNativeAutoGearWriter(botAI);
 #endif
+    if (sRandomPlayerbotMgr.IsSpecPvp(bot->GetGUID().GetCounter(), bot->getClass()))
+    {
+        botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+            "bis_pvp_refused_error", "bis is PvE only, bot is configured as PvP.", {}));
+        return false;
+    }
+
     uint16 ilvl = static_cast<uint16>(sPlayerbotAIConfig.AutoGearScoreLimit);
     uint8 cls = bot->getClass();
     uint8 tab = AiFactory::GetPlayerSpecTab(bot);

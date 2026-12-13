@@ -119,7 +119,7 @@ struct Guid
 struct Player
 {
     WorldSession* session = nullptr;
-    bool inWorld = true, random = true, addClass = false, pvp = false;
+    bool inWorld = true, random = true;
     unsigned destroyed = 0, equipped = 0, repairs = 0, generated = 0, lastCap = 0, lastQuality = 0;
     bool factoryFails = false, incremental = true;
     std::array<std::optional<Item>, INVENTORY_SLOT_ITEM_END> main;
@@ -178,10 +178,16 @@ struct
 
 struct
 {
-    bool pvp = false;
+    bool pvp = false, randomAccount = true, addClassAccount = false;
+    unsigned specReads = 0;
     bool IsRandomBot(Player const* bot) const { return bot->random; }
-    bool IsAddclassBot(Player const* bot) const { return bot->addClass; }
-    bool IsSpecPvp(uint32, uint8) const { return pvp; }
+    bool IsRndBotTypeAccount(uint32) const { return randomAccount; }
+    bool IsAddClassAccount(uint32) const { return addClassAccount; }
+    bool IsSpecPvp(uint32, uint8)
+    {
+        ++specReads;
+        return pvp;
+    }
 } sRandomPlayerbotMgr;
 
 struct
@@ -320,7 +326,7 @@ int main()
     for (bool altOption : {false, true})
     {
         sPlayerbotAIConfig.AutoGearCommandAltBots = altOption;
-        for (uint8 identity = 0; identity < 9; ++identity)
+        for (uint8 identity = 0; identity < 10; ++identity)
         {
             Setup t;
             if (identity == 0)
@@ -330,8 +336,8 @@ int main()
             }
             if (identity == 1)
                 t.bot.random = false;
-            if (identity == 2)
-                t.bot.addClass = true;
+            sRandomPlayerbotMgr.addClassAccount = identity == 2;
+            sRandomPlayerbotMgr.randomAccount = identity != 9;
             if (identity == 3)
                 t.session.headless = false;
             if (identity == 4)
@@ -354,6 +360,8 @@ int main()
         }
 
         fixtureCharacterCache.account = 1;
+        sRandomPlayerbotMgr.randomAccount = true;
+        sRandomPlayerbotMgr.addClassAccount = false;
 
         for (auto const* option : {"90", "reset 90", "-1", "reset blue 65"})
         {
@@ -367,7 +375,13 @@ int main()
 
         sRandomPlayerbotMgr.pvp = true;
         Setup pvp;
+        auto const specReads = sRandomPlayerbotMgr.specReads;
         CHECK(!pvp.bis.Execute({""}) && pvp.KeptGear());
+#ifdef COSMIC_PB64_NATIVE_AUTOGEAR
+        CHECK(sRandomPlayerbotMgr.specReads == specReads);
+#else
+        CHECK(sRandomPlayerbotMgr.specReads == specReads + 1);
+#endif
         sRandomPlayerbotMgr.pvp = false;
 
         sPlayerbotAIConfig.AutoGearCommand = sPlayerbotAIConfig.AutoGearBisCommand = false;
