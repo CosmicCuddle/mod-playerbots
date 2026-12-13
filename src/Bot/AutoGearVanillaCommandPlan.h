@@ -46,19 +46,17 @@ inline CapInput VanillaCommandCap(CommandForm form, VerifiedVanillaCommander con
     return input;
 }
 
-[[nodiscard]] inline bool ValidateVanillaCommandCandidates(PlayerbotsAutoGearCatalog::CatalogPublisher& catalog,
-                                                           PlayerbotsAutoGearCatalog::Generation const& generation,
-                                                           VanillaCandidateContext const& context,
-                                                           VerifiedVanillaCommander const& commander,
-                                                           PlayerbotsAutoGearSlots::Layout const& slots,
-                                                           PlayerbotsAutoGearSourceAccess::Gates gates,
-                                                           std::span<VanillaEquipmentCandidate const> candidates)
+[[nodiscard]] inline bool ValidateVanillaCommandCandidates(
+    PlayerbotsAutoGearCatalog::CatalogPublisher& catalog, PlayerbotsAutoGearCatalog::Generation const& generation,
+    CommandForm form, VerifiedVanillaCommander const& commander, std::uint32_t scoreLimit, std::uint32_t botLevel,
+    std::uint32_t qualityLimit, PlayerbotsAutoGearSlots::Layout const& slots,
+    PlayerbotsAutoGearSourceAccess::Gates gates, std::span<VanillaEquipmentCandidate const> candidates)
 {
     // The current positive map and quest proofs cover a level-60 commander.
-    if (commander.level != 60 || commander.rawStage != context.capInput.rawStage ||
-        commander.effectiveStage != context.capInput.effectiveStage)
+    if (commander.level != 60)
         return false;
 
+    VanillaCandidateContext const context{form, VanillaCommandCap(form, commander, scoreLimit), botLevel, qualityLimit};
     if (!generation || catalog.CurrentGeneration() != generation || candidates.empty() ||
         candidates.size() > PlayerbotsAutoGearExec::EquipmentSlots || !context.botLevel || context.botLevel > 60 ||
         context.capInput.rawStage >= PlayerbotsAutoGearCap::TbcEntryStage)

@@ -123,8 +123,15 @@ struct LootCandidates
 constexpr std::uint16_t DefaultLootMode = 1;
 using ReferencePath = std::set<std::uint32_t>;
 
+struct LootRates
+{
+    float referenceAmount;
+    bool referenceRollEnabled;
+    std::unordered_set<std::uint32_t> zeroRateItems;
+};
+
 void VisitLoot(NativeLoot const& table, NativeLoot const& references, std::uint32_t root, bool ordinary,
-               float referenceRate, ReferencePath& path, LootCandidates& items)
+               LootRates const& rates, ReferencePath& path, LootCandidates& items)
 {
     auto const [first, last] = table.equal_range(root);
     std::map<std::uint8_t, float> precedingChance;
@@ -141,7 +148,9 @@ void VisitLoot(NativeLoot const& table, NativeLoot const& references, std::uint3
             before += row.chance;
         }
         else if (!row.group)
-            possible = possible && row.chance > 0.0f;
+            possible = possible && row.chance > 0.0f &&
+                       (row.chance >= 100.0f ||
+                        (row.reference ? rates.referenceRollEnabled : !rates.zeroRateItems.contains(row.item)));
 
         bool const proved = ordinary && possible && !row.conditioned && !row.needsQuest;
         if (!row.reference)
@@ -154,8 +163,8 @@ void VisitLoot(NativeLoot const& table, NativeLoot const& references, std::uint3
         // A grouped reference's group belongs to its parent, not the referenced template.
         if (path.insert(row.reference).second)
         {
-            VisitLoot(references, references, row.reference, proved && (row.maxCount * referenceRate >= 1.0f),
-                      referenceRate, path, items);
+            VisitLoot(references, references, row.reference, proved && (row.maxCount * rates.referenceAmount >= 1.0f),
+                      rates, path, items);
             path.erase(row.reference);
         }
     }
@@ -213,7 +222,7 @@ void ProjectPlacements(CatalogWorldSources const& source, CatalogRows& rows, Spa
     for (auto const& object : source.placements.gameObjects)
     {
         objects.emplace(object.placement.spawnId, &object);
-        if (Ordinary(object.placement) && !object.visibilityConditioned)
+        if (Ordinary(object.placement) && !object.visibilityConditioned && object.interactable)
         {
             AddSourceLocations(rows.proof.gameObjects[object.entry], object.placement);
             if (object.questGiver)
@@ -226,11 +235,14 @@ void ProjectLoot(CatalogWorldSources const& source, CatalogRows& rows, SpawnPlac
                  ObjectPlacements const& objects)
 {
     auto const references = IndexLoot(source.startup->referenceLoot);
+    LootRates const rates{source.referenceLootRate,
+                          source.referenceRollEnabled,
+                          {source.zeroRateLootItems.begin(), source.zeroRateLootItems.end()}};
     auto const project = [&](NativeLoot const& table, std::uint32_t root, std::optional<Master::ResolvedDropRow> drop)
     {
         LootCandidates items;
         ReferencePath path;
-        VisitLoot(table, references, root, drop.has_value(), source.referenceLootRate, path, items);
+        VisitLoot(table, references, root, drop.has_value(), rates, path, items);
         for (auto item : items.ordinary)
         {
             auto row = *drop;
@@ -275,7 +287,7 @@ void ProjectLoot(CatalogWorldSources const& source, CatalogRows& rows, SpawnPlac
             continue;
         auto const place = objects.find(chest.spawnId);
         if (place == objects.end() || !Ordinary(place->second->placement) || place->second->visibilityConditioned ||
-            chest.lockId || chest.questId)
+            !place->second->interactable || chest.lockId || chest.questId)
         {
             project(chestLoot, *chest.lootId, std::nullopt);
             continue;
@@ -298,7 +310,7 @@ void ProjectLoot(CatalogWorldSources const& source, CatalogRows& rows, SpawnPlac
         auto const root = it->first;
         LootCandidates items;
         ReferencePath path;
-        VisitLoot(containers, references, root, located.contains(root), source.referenceLootRate, path, items);
+        VisitLoot(containers, references, root, located.contains(root), rates, path, items);
         for (auto item : items.ordinary)
             rows.itemLoot.push_back({root, item, 0});
         rows.withheldLootItems.insert(rows.withheldLootItems.end(), items.withheld.begin(), items.withheld.end());
