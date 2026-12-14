@@ -3585,6 +3585,12 @@ void PlayerbotFactory::InitAvailableSpells()
             if (!IsTrainerSpellAllowedForBot(bot, trainer, trainerSpell))
                 continue;
 
+            // Greater Plainsrunning is a paid, quest-gated purchase for player-owned characters.
+            // Never award it through generic maintenance or free trainer initialization.
+            // Autonomous random-bot learning, if enabled separately, must classify ownership.
+            if (trainerSpell->SpellId == 90068)
+                continue;
+
             if (!trainer->CanTeachSpell(bot, trainerSpell))
                 continue;
 
