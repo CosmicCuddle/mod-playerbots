@@ -21,6 +21,8 @@ namespace DynamicPassByBuff
             return false;
         if (!info.IsBreakingStealth())
             return true;
+        if (bot.GetAppliedAuras().size() > MaxNativeAuraApplications)
+            return false;
         for (auto const& item : bot.GetAppliedAuras())
         {
             auto const* app = item.second;
