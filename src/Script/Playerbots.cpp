@@ -153,7 +153,9 @@ public:
     {
         if (!player->GetSession()->IsHeadless())
         {
-            PlayerbotIdentityGeneration::Instance().IssueLogin(player->GetGUID());
+            PlayerbotIdentityGeneration::Instance().IssueLogin(player->GetGUID(),
+                GET_PLAYERBOT_AI(player) ? PlayerbotIdentityGeneration::PassByIdentity::Unknown :
+                PlayerbotIdentityGeneration::PassByIdentity::Human);
             PlayerbotsMgr::instance().AddPlayerbotData(player, false);
             sRandomPlayerbotMgr.OnPlayerLogin(player);
 
