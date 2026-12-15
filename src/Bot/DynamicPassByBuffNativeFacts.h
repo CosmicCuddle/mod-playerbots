@@ -91,7 +91,7 @@ namespace DynamicPassByBuff
             return 0;
         SpellInfo const* info = sSpellMgr->GetSpellInfo(candidate.id);
         if (!info || info->IsPassive() || !info->IsPositive() || info->IsChanneled() ||
-            info->CalcCastTime(bot) != 0 || bot->HasSpellCooldown(candidate.id))
+            info->CalcCastTime() != 0 || bot->HasSpellCooldown(candidate.id))
             return 0;
         SpellInfo const* selected = info->GetAuraRankForLevel(target->GetLevel());
         if (!selected || selected->Id != candidate.id)
