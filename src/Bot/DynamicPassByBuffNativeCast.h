@@ -36,6 +36,56 @@ namespace DynamicPassByBuff
         return true;
     }
 
+    // Non-mutating conservative resource/shape preflight. Do not call the
+    // generic AI CanCastSpell (it accepts movement/form failures), or
+    // CalcPowerCost/ApplySpellMod merely for ranking (charged spell mods).
+    // Actual normal Spell::prepare remains the final cast authority.
+    inline CandidateFacts ReadNativeCandidate(Player* bot, Player* target,
+                                               Rank const& rank,
+                                               ProgressionFacts const& progression,
+                                               bool safeRoute)
+    {
+        CandidateFacts facts;
+        if (!safeRoute || !Present(bot) || !Present(target) ||
+            bot->FindMap() != target->FindMap() ||
+            !VanillaRankAllowed(progression, rank))
+            return facts;
+
+        facts.nativeRank = ReadNativeRank(bot, target, rank);
+        facts.known = bot->HasSpell(rank.id);
+        facts.eraLegal = true;
+        if (facts.nativeRank != rank.id || !facts.known)
+            return facts;
+
+        auto const* info = sSpellMgr->GetSpellInfo(rank.id);
+        if (!info || !IsNativeSingleTargetBuff(*info))
+            return facts;
+        facts.instantSingleTarget = true;
+        facts.preservesRouteAndState = PreservesCasterAuras(*bot, *info);
+        if (!facts.preservesRouteAndState || info->PowerType != POWER_MANA ||
+            info->HasAttribute(SPELL_ATTR1_USE_ALL_MANA) ||
+            bot->GetGlobalCooldownMgr().HasGlobalCooldown(info) ||
+            !bot->IsValidAssistTarget(target, info) ||
+            target->IsImmunedToSpell(info))
+            return facts;
+
+        // Use unmodified base mana/range as a conservative filter. Actual
+        // spell modifiers, reagents and cost validation run only in prepare.
+        std::uint64_t const baseCost = std::uint64_t(info->ManaCost) +
+            std::uint64_t(bot->GetCreateMana()) * info->ManaCostPercentage / 100;
+        float const maxRange = info->GetMaxRange(true);
+        if (!bot->GetMaxPower(POWER_MANA) ||
+            baseCost > bot->GetPower(POWER_MANA) ||
+            !(maxRange > 0.0f) ||
+            !bot->IsWithinDistInMap(target, maxRange) ||
+            !bot->IsWithinLOSInMap(target))
+            return facts;
+
+        facts.nativeCastAllowed = true; // preliminary, NOT a CheckCast result
+        facts.aura = ReadNativeAuraAssessment(*bot, *target, *info);
+        return facts;
+    }
+
     struct NativeCastProof
     {
         NativePairProof pair{};
@@ -75,14 +125,12 @@ namespace DynamicPassByBuff
 
         auto pair = ReadNativePair(bot, target, proof.pair, radius);
         pair.encounterAttemptAvailable = true; // coordinator already consumed it
-        if (!Eligible(pair) || ReadNativeRank(bot, target, *rank) != spell)
+        if (!Eligible(pair))
             return NativeOutcome::NotStarted;
-
-        auto const* info = sSpellMgr->GetSpellInfo(spell);
-        if (!info || !IsNativeSingleTargetBuff(*info) ||
-            !PreservesCasterAuras(*bot, *info) ||
-            ReadNativeAuraAssessment(*bot, *target, *info) !=
-                AuraAssessment::MissingAndNonConflicting)
+        auto const candidate = ReadNativeCandidate(bot, target, *rank, progression,
+            proof.pair.priorityAndRouteSafe);
+        if (!CanChoose(*rank, candidate) ||
+            candidate.aura != AuraAssessment::MissingAndNonConflicting)
             return NativeOutcome::NotStarted;
 
         // Core Spell::prepare handles real mana, reagents, GCD, cooldown,
