@@ -74,6 +74,36 @@ int main()
     NearbySnapshot<2> outside;
     assert(outside.Add({50,1300,true}) && outside.count == 0);
 
+
+    // A return into the hysteresis band before cooldown expires counts
+    // as re-entry, even if the player is currently ineligible.
+    NearbyEncounterState<4> early;
+    NearbySnapshot<4> near;
+    near.complete = true;
+    assert(near.Add({77,100,true}));
+    assert(early.BeginScan(0,5000));
+    assert(early.Apply(near,0,1)[0].key == 77);
+    assert(early.ledger.Consume(77,0));
+    assert(early.BeginScan(5000,5000));
+    early.Apply(empty,5000,1);
+    assert(!early.ledger.IsPresent(77));
+    NearbySnapshot<4> band;
+    band.complete = true;
+    assert(band.Add({77,1100,false}));
+    assert(early.BeginScan(10000,5000));
+    assert(!early.Apply(band,10000,1)[0].key);
+    assert(early.ledger.IsPresent(77));
+    assert(!early.ledger.CanAttempt(77,10000));
+    assert(early.BeginScan(125000,5000));
+    assert(!early.Apply(near,125000,1)[0].key);
+    assert(!early.ledger.CanAttempt(77,125000));
+    assert(early.BeginScan(130000,5000));
+    early.Apply(empty,130000,1);
+    assert(!early.ledger.IsPresent(77));
+    assert(early.BeginScan(135000,5000));
+    assert(early.Apply(near,135000,1)[0].key == 77);
+    assert(early.ledger.CanAttempt(77,135000));
+
     Coordinator<FakeReceipt,2> shared;
     auto cast = shared.TryAcquire(20,Family::Fortitude,0);
     assert(cast);
