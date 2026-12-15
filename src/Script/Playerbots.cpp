@@ -24,6 +24,9 @@
 #include "PlayerbotIdentityGeneration.h"
 #include "DynamicPassByBuffRuntimeGate.h"
 #include "DynamicPassByBuffUpdateScope.h"
+#if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE) && COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE == 1
+#include "DynamicPassByBuffIPBridge.h"
+#endif
 #include "DynamicPassByBuffCoordinator.h"
 #include "SpellDefines.h"
 #include "PlayerScript.h"
@@ -584,9 +587,28 @@ class PlayerbotsWorldScript : public WorldScript
 public:
     PlayerbotsWorldScript() : WorldScript("PlayerbotsWorldScript", {
         WORLDHOOK_ON_BEFORE_WORLD_INITIALIZED,
+#if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE) && COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE == 1
+        WORLDHOOK_ON_BEFORE_CONFIG_LOAD,
+        WORLDHOOK_ON_AFTER_CONFIG_LOAD,
+#endif
         WORLDHOOK_ON_UPDATE,
         WORLDHOOK_ON_SHUTDOWN
     }) {}
+
+#if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE) && COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE == 1
+    void OnBeforeConfigLoad(bool /*reload*/) override
+    {
+        DynamicPassByBuff::PassByIPConfig.Invalidate();
+    }
+
+    void OnAfterConfigLoad(bool /*reload*/) override
+    {
+        // All before-config hooks have completed. Pinned IP loads these
+        // fields in its before hook; its after hook does not modify them.
+        DynamicPassByBuff::PassByIPConfig.Publish(sIndividualProgression->enabled,
+            sIndividualProgression->progressionLimit);
+    }
+#endif
 
     void OnBeforeWorldInitialized() override
     {
