@@ -6,6 +6,7 @@
 #define PLAYERBOTS_DYNAMIC_PASS_BY_BUFF_COORDINATOR_H
 
 #include "DynamicPassByBuffRetirement.h"
+#include <atomic>
 #include <chrono>
 #include <mutex>
 
@@ -26,7 +27,14 @@ namespace DynamicPassByBuff
         static Coordinator& Instance()
         {
             static Coordinator instance;
+            instanceStarted_.store(true, std::memory_order_release);
             return instance;
+        }
+
+        static void PollIfStarted()
+        {
+            if (instanceStarted_.load(std::memory_order_acquire))
+                Instance().Poll();
         }
 
         Reservation TryAcquire(PlayerKey target, Family family, Tick /*scanTime*/)
@@ -86,6 +94,7 @@ namespace DynamicPassByBuff
             lastPoll_ = now;
         }
 
+        inline static std::atomic<bool> instanceStarted_{false};
         mutable std::mutex mutex_;
         CastReservations<Capacity> shared_;
         RetirementTracker<Receipt, Capacity> tracker_;
