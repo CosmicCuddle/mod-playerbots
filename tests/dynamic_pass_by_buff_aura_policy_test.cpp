@@ -1,0 +1,62 @@
+// Source-only tests, not compiled or executed.
+#include "../src/Bot/DynamicPassByBuffAuraPolicy.h"
+#include <cassert>
+
+using namespace DynamicPassByBuff;
+constexpr EffectSet One(std::int64_t amount)
+{
+    return {{{{29,2,0,amount,true},{},{}}},1,true};
+}
+constexpr EffectSet Mark(std::int64_t armor, std::int64_t stats, std::int64_t resist)
+{
+    return {{{{22,1,0,armor,true},{29,-1,0,stats,true},{143,126,0,resist,true}}},3,true};
+}
+static_assert(ValidEffects(One(54)));
+static_assert(!ValidEffects({}));
+static_assert(!ValidEffects(One(0)));
+static_assert(!ValidEffects(One(-1)));
+static_assert(CompareSameFamily(One(54),One(54),1800000,1000,true) == AuraAssessment::EqualOrStronger);
+static_assert(CompareSameFamily(One(54),One(70),1800000,1000,true) == AuraAssessment::EqualOrStronger);
+static_assert(CompareSameFamily(One(70),One(54),1800000,1000,true) == AuraAssessment::SafeStrictUpgrade);
+static_assert(CompareSameFamily(One(70),One(54),1800000,1000,false) == AuraAssessment::Conflict);
+static_assert(CompareSameFamily(One(70),One(54),1000,2000,true) == AuraAssessment::Conflict);
+static_assert(CompareSameFamily(One(70),One(54),1000,-1,true) == AuraAssessment::Conflict);
+static_assert(CompareSameFamily({},One(54),1000,500,true) == AuraAssessment::Unknown);
+static_assert(CompareSameFamily(Mark(300,12,20),Mark(280,11,20),1000,500,true) == AuraAssessment::SafeStrictUpgrade);
+static_assert(CompareSameFamily(Mark(300,12,18),Mark(280,11,20),1000,500,true) == AuraAssessment::Conflict);
+static_assert(CompareSameFamily(Mark(300,12,20),One(54),1000,500,true) == AuraAssessment::Unknown);
+static_assert(IsBlessing(Family::Kings));
+static_assert(IsBlessing(Family::Might));
+static_assert(IsBlessing(Family::Wisdom));
+static_assert(IsBlessing(Family::Sanctuary));
+static_assert(!IsBlessing(Family::Mark));
+static_assert(CombineAuraAssessment(AuraAssessment::SafeStrictUpgrade,AuraAssessment::EqualOrStronger) == AuraAssessment::EqualOrStronger);
+static_assert(CombineAuraAssessment(AuraAssessment::SafeStrictUpgrade,AuraAssessment::Unknown) == AuraAssessment::Unknown);
+static_assert(CombineAuraAssessment(AuraAssessment::Unknown,AuraAssessment::Conflict) == AuraAssessment::Conflict);
+static_assert(CombineAuraAssessment(AuraAssessment::SafeStrictUpgrade,AuraAssessment::MissingAndNonConflicting) == AuraAssessment::SafeStrictUpgrade);
+int main()
+{
+    auto duplicate = Mark(300,12,20);
+    duplicate.values[1] = duplicate.values[0];
+    assert(!ValidEffects(duplicate));
+    auto incomplete = One(54);
+    incomplete.complete = false;
+    assert(!ValidEffects(incomplete));
+    auto unverified = One(54);
+    unverified.values[0].verified = false;
+    assert(!ValidEffects(unverified));
+    auto changedMisc = One(54);
+    changedMisc.values[0].misc = 3;
+    assert(CompareSameFamily(One(70),changedMisc,1000,500,true) == AuraAssessment::Unknown);
+    auto changedMiscB = One(54);
+    changedMiscB.values[0].miscB = 1;
+    assert(CompareSameFamily(One(70),changedMiscB,1000,500,true) == AuraAssessment::Unknown);
+    auto reordered = Mark(280,11,20);
+    auto old = reordered.values[0];
+    reordered.values[0] = reordered.values[2];
+    reordered.values[2] = old;
+    assert(CompareSameFamily(Mark(300,12,20),reordered,1000,500,true) == AuraAssessment::SafeStrictUpgrade);
+    auto tooMany = One(54);
+    tooMany.count = 4;
+    assert(!ValidEffects(tooMany));
+}
