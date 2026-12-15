@@ -48,10 +48,10 @@ namespace DynamicPassByBuff
     //
     // The scheduler must first perform bounded observations and select a
     // recipient. This function does not initiate scans or choose another target.
-    template<std::size_t Encounters, std::size_t Reservations,
+    template<std::size_t Encounters, class Shared,
              class ReadEncounter, class Evaluate, class BeginCast>
     AttemptResult AttemptOne(EncounterLedger<Encounters>& ledger,
-                             CastReservations<Reservations>& shared,
+                             Shared& shared,
                              PlayerKey target, Tick now, Caster caster,
                              Recipient const& recipient, ReadEncounter readEncounter,
                              Evaluate evaluate, BeginCast beginCast)
