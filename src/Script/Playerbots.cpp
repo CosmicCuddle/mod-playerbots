@@ -23,6 +23,7 @@
 #include "Group.h"
 #include "PlayerbotIdentityGeneration.h"
 #include "DynamicPassByBuffRuntimeGate.h"
+#include "DynamicPassByBuffUpdateScope.h"
 #include "DynamicPassByBuffCoordinator.h"
 #include "SpellDefines.h"
 #include "PlayerScript.h"
@@ -285,6 +286,9 @@ public:
 
         if (botAI != nullptr)
         {
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+            DynamicPassByBuff::ScopedPlayerUpdate scope(player);
+#endif
             botAI->UpdateAI(diff);
         }
 
