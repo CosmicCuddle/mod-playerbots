@@ -80,7 +80,8 @@ namespace DynamicPassByBuff
 
         bool Observe(PlayerKey player, Observation observation, Tick now)
         {
-            if (!player || !Advance(now) || observation == Observation::Unknown)
+            if (!player || (observation != Observation::Present &&
+                observation != Observation::ConfirmedDeparted) || !Advance(now))
                 return false;
             Reclaim(now);
             Entry* entry = Find(player);
