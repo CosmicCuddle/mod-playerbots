@@ -545,7 +545,9 @@ void PlayerbotHolder::OnBotLogin(Player* const bot, bool ownerlessWorldLogin)
         bot->GetSession() && bot->GetSession()->IsHeadless() &&
         !bot->IsGameMaster() && sRandomPlayerbotMgr.IsRandomBot(bot) &&
         !sRandomPlayerbotMgr.IsAddclassBot(bot);
-    PlayerbotIdentityGeneration::Instance().IssueLogin(bot->GetGUID(), verifiedPassByRandomBot);
+    PlayerbotIdentityGeneration::Instance().IssueLogin(bot->GetGUID(), verifiedPassByRandomBot ?
+        PlayerbotIdentityGeneration::PassByIdentity::RandomBot :
+        PlayerbotIdentityGeneration::PassByIdentity::Unknown);
 
     Player* master = botAI->GetMaster();
 
@@ -1873,6 +1875,8 @@ void PlayerbotsMgr::AddPlayerbotData(Player* player, bool isBotAI)
     }
     else
     {
+        // Invalidate pass-by human evidence before attaching any AI.
+        PlayerbotIdentityGeneration::Instance().RevokePassByHuman(player->GetGUID());
         std::unordered_map<ObjectGuid, PlayerbotAIBase*>::iterator itr = _playerbotsAIMap.find(player->GetGUID());
         if (itr != _playerbotsAIMap.end())
         {
