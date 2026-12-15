@@ -12,6 +12,7 @@
 #include "ChatHelper.h"
 #include "CreatureData.h"
 #include "Event.h"
+#include "DynamicPassByBuffUpdateScope.h"
 #include "ForceRebuff.h"
 #include "Item.h"
 #include "NewRpgInfo.h"
@@ -25,8 +26,11 @@
 #include "SpellAuras.h"
 #include "Util.h"
 #include "WorldPacket.h"
+#include <memory>
 #include <stack>
 #include <unordered_set>
+
+namespace DynamicPassByBuff { struct NativeRuntimeState; }
 
 class Action;
 class AiObjectContext;
@@ -657,6 +661,9 @@ public:
 
 private:
     PlayerbotPreparedAmmo::MaintenanceGate _preparedAmmoMaintenance;
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    std::unique_ptr<DynamicPassByBuff::NativeRuntimeState> passByRuntime_;
+#endif
     static void _fillGearScoreData(Player* player, Item* item, std::vector<uint32>* gearScore, uint32& twoHandScore,
                                    bool mixed = false);
     bool IsTellAllowed(PlayerbotSecurityLevel securityLevel = PLAYERBOT_SECURITY_ALLOW_ALL);
