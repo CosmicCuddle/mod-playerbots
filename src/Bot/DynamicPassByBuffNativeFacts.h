@@ -71,6 +71,7 @@ namespace DynamicPassByBuff
             !target->GetVehicle() && !bot->duel && !target->duel &&
             bot->IsStandState() && static_cast<unsigned>(bot->GetShapeshiftForm()) == 0 &&
             !bot->HasUnitState(UNIT_STATE_LOST_CONTROL) &&
+            !bot->GetCurrentSpell(CURRENT_MELEE_SPELL) &&
             !bot->IsNonMeleeSpellCast(true, false, false, false, false);
         f.progressionAllowed = proof.progressionAllowed;
         // Conservative same-faction, non-FFA, matching PvP flag policy.
