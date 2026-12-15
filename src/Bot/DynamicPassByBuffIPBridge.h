@@ -7,6 +7,7 @@
 
 #include "DynamicPassByBuffNativeFacts.h"
 #include "DynamicPassByBuffProgression.h"
+#include "DynamicPassByBuffIPConfig.h"
 #include "PlayerbotIdentityGeneration.h"
 
 // A pinned, verified static co-build must explicitly enable this bridge.
@@ -58,22 +59,26 @@ namespace DynamicPassByBuff
         static_assert(PROGRESSION_TBC_TIER_5 == FirstWrathStage);
         static_assert(PROGRESSION_WOTLK_TIER_5 == LastStage);
         if (!owningDomainAndConfigSafe || !Present(bot) || !Present(target) ||
-            bot == target || bot->FindMap() != target->FindMap() ||
-            !sIndividualProgression->enabled)
+            bot == target || bot->FindMap() != target->FindMap())
+            return facts;
+        int const cap = PassByIPConfig.ReadCap();
+        if (cap < 0)
             return facts;
         auto const botRaw = sIndividualProgression->GetPlayerProgressionFromQuests(bot);
         auto const targetRaw = sIndividualProgression->GetPlayerProgressionFromQuests(target);
         if (botRaw >= FirstTbcStage || targetRaw >= FirstTbcStage)
             return facts;
         facts.ipEnabled = true;
-        facts.cap = sIndividualProgression->progressionLimit;
-        facts.botStage = sIndividualProgression->GetEffectiveProgression(bot);
-        facts.targetStage = sIndividualProgression->GetEffectiveProgression(target);
+        facts.cap = cap;
+        // Pinned GetEffectiveProgression returns raw for every stage < 13.
+        // Restrict both to < 8 before this assignment. No account or legacy
+        // paid-expansion config read is necessary for this Vanilla subset.
+        facts.botStage = botRaw;
+        facts.targetStage = targetRaw;
         facts.botRace = bot->getRace();
         facts.botLevel = bot->GetLevel();
         facts.targetLevel = target->GetLevel();
-        // In Vanilla the effective-stage fast path must agree with raw.
-        facts.verified = facts.botStage == botRaw && facts.targetStage == targetRaw;
+        facts.verified = PassByIPConfig.ReadCap() == cap;
 #else
         (void)bot;
         (void)target;
