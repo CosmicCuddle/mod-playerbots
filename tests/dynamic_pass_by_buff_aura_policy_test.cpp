@@ -5,11 +5,21 @@
 using namespace DynamicPassByBuff;
 constexpr EffectSet One(std::int64_t amount)
 {
-    return {{{{29,2,0,amount,true},{},{}}},1,true};
+    EffectSet set;
+    set.values[0] = {29,2,0,amount,true};
+    set.count = 1;
+    set.complete = true;
+    return set;
 }
 constexpr EffectSet Mark(std::int64_t armor, std::int64_t stats, std::int64_t resist)
 {
-    return {{{{22,1,0,armor,true},{29,-1,0,stats,true},{143,126,0,resist,true}}},3,true};
+    EffectSet set;
+    set.values[0] = {22,1,0,armor,true};
+    set.values[1] = {29,-1,0,stats,true};
+    set.values[2] = {143,126,0,resist,true};
+    set.count = 3;
+    set.complete = true;
+    return set;
 }
 static_assert(ValidEffects(One(54)));
 static_assert(!ValidEffects({}));
