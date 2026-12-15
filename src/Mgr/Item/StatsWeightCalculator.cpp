@@ -116,6 +116,14 @@ float StatsWeightCalculator::CalculateItem(uint32 itemId, int32 randomPropertyId
 
     collector_->CollectItemStats(proto);
 
+    // Native FAP is already collected by StatsCollector. Add only the
+    // extra ordinary-weapon AP for a Feral mainhand candidate, once.
+    // Evaluation uses the bot's progression, not its current form or weapon.
+    if (cls == CLASS_DRUID && tab == DRUID_TAB_FERAL && (type_ & CollectorType::MELEE) &&
+        slot == EQUIPMENT_SLOT_MAINHAND)
+        collector_->stats[STATS_TYPE_ATTACK_POWER] +=
+            float(player_->CalculateAdditionalFeralWeaponAPForItem(proto, slot));
+
     if (randomPropertyIds != 0)
         CalculateRandomProperty(randomPropertyIds, itemId);
 

@@ -14,6 +14,28 @@
 #include "Playerbots.h"
 #include "ReputationMgr.h"
 #include "Trainer.h"
+#include "ScriptMgr.h"
+
+namespace
+{
+constexpr uint32 GreaterPlainsrunning = 90068;
+constexpr uint32 PlainsrunningTrainer = 3690;
+constexpr uint32 PlainsrunningPrice = 150000;
+
+// Do not use the simplified bot learning path for the cultural rite purchase.
+// Require the matching Naxxramas Core offer hook and completed data migration.
+bool RiteOffer(Player* bot, Creature* npc, Trainer::Spell const* spell)
+{
+    if (!spell || spell->SpellId != GreaterPlainsrunning || !npc || npc->GetEntry() != PlainsrunningTrainer ||
+        spell->MoneyCost != PlainsrunningPrice || bot->GetNPCIfCanInteractWith(npc->GetGUID(), UNIT_NPC_FLAG_TRAINER) != npc)
+        return false;
+    bool allowed = true;
+    bool direct = false;
+    int32 cost = spell->MoneyCost;
+    sScriptMgr->OnPlayerModifyTrainerOffer(bot, npc, spell->SpellId, spell->MoneyCost, true, allowed, cost, direct);
+    return allowed && direct && cost == int32(PlainsrunningPrice) && !spell->IsCastable();
+}
+}
 
 bool TrainerAction::Execute(Event event)
 {
@@ -76,6 +98,9 @@ bool TrainerAction::isPossible()
         if (!PlayerbotFactory::IsTrainerSpellAllowedForBot(bot, trainer, trainerSpell))
             continue;
 
+        if (trainerSpell->SpellId == GreaterPlainsrunning && !RiteOffer(bot, target, trainerSpell))
+            continue;
+
         if (trainer->CanTeachSpell(bot, trainerSpell))
             return true;
     }
@@ -131,6 +156,24 @@ void TrainerAction::Iterate(Creature* creature, bool learnSpells, uint32 spellId
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(trainerSpell->SpellId);
         if (!spellInfo)
             continue;
+
+        if (trainerSpell->SpellId == GreaterPlainsrunning)
+        {
+            if (!RiteOffer(bot, creature, trainerSpell))
+                continue;
+            std::ostringstream rite;
+            rite << chat->FormatSpell(spellInfo) << chat->formatMoney(PlainsrunningPrice);
+            totalCost += PlainsrunningPrice;
+            if (learnSpells)
+            {
+                // Native purchase checks actual funds, the rite gate, spell learning and refunds.
+                // No generic bot gold cheat or reputation-discounted payment here.
+                trainer->TeachSpell(creature, bot, GreaterPlainsrunning);
+                rite << (bot->HasSpell(GreaterPlainsrunning) ? " - learned" : " - not learned");
+            }
+            botAI->TellMaster(rite);
+            continue;
+        }
 
         uint32 cost = static_cast<uint32>(floor(trainerSpell->MoneyCost * reputationDiscount));
         totalCost += cost;
