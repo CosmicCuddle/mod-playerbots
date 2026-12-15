@@ -31,6 +31,8 @@ int main()
     assert(!bot.Consume(200,34999)); // bot-wide cooldown
     assert(bot.Consume(200,35000));
     assert(!bot.Observe(100,Observation::Unknown,125000));
+    assert(!bot.Observe(100,static_cast<Observation>(255),125000));
+    assert(!bot.Observe(100,Observation::Unknown,999999)); // no clock mutation on incomplete scan
     assert(!bot.CanAttempt(100,125000)); // lingering, cooldown alone insufficient
     assert(!bot.Observe(300,Observation::Present,125000)); // no eviction
     assert(bot.Observe(100,Observation::ConfirmedDeparted,125000));
