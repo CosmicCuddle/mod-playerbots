@@ -68,11 +68,19 @@ namespace DynamicPassByBuff
     public:
         bool BeginScan(Tick now, PlayerKey bot)
         {
-            if (!bot || (!started_ && now % DefaultScanInterval < bot % DefaultScanInterval))
+            if (!bot)
                 return false;
-            if (!ledger.BeginScan(now))
+            if (!firstSeen_)
+            {
+                firstSeen_ = true;
+                firstSeenAt_ = now;
+                botKey_ = bot;
+            }
+            if (bot != botKey_ || !Elapsed(now, firstSeenAt_, bot % DefaultScanInterval) ||
+                !ledger.BeginScan(now))
                 return false;
-            started_ = true;
+            scanOpen_ = true;
+            scanAt_ = now;
             return true;
         }
 
@@ -81,7 +89,21 @@ namespace DynamicPassByBuff
             NearbySnapshot<Capacity> const& scan, Tick now, std::uint64_t domain)
         {
             std::array<NearbyPlayer, NearbyCandidateBudget> result{};
+            if (!scanOpen_ || scanAt_ != now)
+                return result;
+            scanOpen_ = false;
             if (!domain || scan.count > Capacity)
+                return result;
+            bool valid = true;
+            for (std::size_t i = 0; i < scan.count; ++i)
+            {
+                auto const& p = scan.players[i];
+                valid &= p.key && std::isfinite(p.distanceSquared) && p.distanceSquared >= 0 &&
+                    p.distanceSquared <= DepartureRadius * DepartureRadius;
+                for (std::size_t j = 0; j < i; ++j)
+                    valid &= p.key != scan.players[j].key;
+            }
+            if (!valid)
                 return result;
             bool const reliable = scan.complete && !scan.overflow && lastDomain_ == domain;
             lastDomain_ = domain;
@@ -133,7 +155,11 @@ namespace DynamicPassByBuff
         EncounterLedger<Encounters> ledger;
 
     private:
-        bool started_ = false;
+        bool firstSeen_ = false;
+        bool scanOpen_ = false;
+        PlayerKey botKey_ = 0;
+        Tick firstSeenAt_ = 0;
+        Tick scanAt_ = 0;
         std::uint64_t lastDomain_ = 0;
     };
 }
