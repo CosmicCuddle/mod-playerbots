@@ -125,12 +125,18 @@ namespace DynamicPassByBuff
             for (std::size_t i = 0; i < scan.count; ++i)
             {
                 auto const& player = scan.players[i];
-                if (!player.key || !std::isfinite(player.distanceSquared) ||
-                    player.distanceSquared < 0 ||
-                    player.distanceSquared > DetectionRadius * DetectionRadius ||
-                    !player.verifiedHuman)
+                // A tracked player remains physically present even in the
+                // hysteresis band or after losing recipient eligibility.
+                // Early re-entry must not be hidden until cooldown expires.
+                bool tracked = false;
+                for (auto key : ledger.TrackedPlayers())
+                    tracked |= key == player.key;
+                bool const candidate = player.verifiedHuman &&
+                    player.distanceSquared <= DetectionRadius * DetectionRadius;
+                if (!tracked && !candidate)
                     continue;
                 if (!ledger.Observe(player.key, Observation::Present, now) ||
+                    !candidate ||
                     !ledger.CanAttempt(player.key, now))
                     continue;
                 // Deterministic nearest-first shortlist, fixed memory.
