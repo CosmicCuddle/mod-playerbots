@@ -40,7 +40,9 @@ namespace DynamicPassByBuff
                 }
                 if (player == &bot_)
                     continue;
-                if (!player->IsInWorld() || player->FindMap() != bot_.FindMap())
+                if (!player->IsInWorld() || player->IsDuringRemoveFromWorld() ||
+                    player->IsBeingTeleported() || player->HasDelayedTeleport() ||
+                    player->FindMap() != bot_.FindMap())
                 {
                     // Transitional observations cannot establish absence.
                     snapshot.overflow = true;
@@ -62,35 +64,81 @@ namespace DynamicPassByBuff
                     PlayerbotIdentityGeneration::Instance().CurrentPassByHumanLogin(player->GetGUID()) != 0;
                 if (!snapshot.Add({player->GetGUID().GetRawValue(), distance, human}))
                     return;
+                // Borrow only within this owning-map synchronous scan;
+                // never return/store these pointers in the per-AI ledger.
+                observed_[snapshot.count - 1] = player;
             }
         }
 
         template<class T> void Visit(GridRefMgr<T>&) {}
+
+        Player* Resolve(PlayerKey key) const
+        {
+            for (std::size_t i = 0; i < snapshot.count; ++i)
+                if (snapshot.players[i].key == key)
+                    return observed_[i];
+            return nullptr;
+        }
 
         NearbySnapshot<> snapshot{};
 
     private:
         Player& bot_;
         std::size_t visited_ = 0;
+        std::array<Player*, NearbyVisitBudget> observed_{};
     };
 
-    // Requires exclusive current map ownership and reliable grid coverage.
-    // The pinned Map::Visit skips unloaded grids instead of loading them.
-    // The caller must establish that complete local visitation represents
-    // physical presence (including across transfers) before enabling
-    // absence-based departure. Until then pass false for coverageProven.
+    // Visit the exact rectangular cell area on this pinned Core, without
+    // loading grids. Bound work even if the cell geometry changes upstream.
+    // An unloaded grid or transitional observation invalidates absence proof.
+    inline bool CollectNativeNearby(Player* bot, NativeNearbyVisitor& visitor,
+                                   bool owningMap, bool coverageProven)
+    {
+        if (!owningMap || !Present(bot) || bot->HasDelayedTeleport() ||
+            !bot->FindMap()->IsWorldMap())
+            return false;
+        Map* map = bot->FindMap();
+        CellCoord const coord(Acore::ComputeCellCoord(bot->GetPositionX(), bot->GetPositionY()));
+        if (!coord.IsCoordValid())
+            return false;
+        CellArea const area = Cell::CalculateCellArea(bot->GetPositionX(),
+            bot->GetPositionY(), DepartureRadius);
+        if (!area.low_bound.IsCoordValid() || !area.high_bound.IsCoordValid() ||
+            area.high_bound.x_coord < area.low_bound.x_coord ||
+            area.high_bound.y_coord < area.low_bound.y_coord ||
+            area.high_bound.x_coord - area.low_bound.x_coord > 4 ||
+            area.high_bound.y_coord - area.low_bound.y_coord > 4)
+            return false;
+        TypeContainerVisitor<NativeNearbyVisitor, GridTypeMapContainer> notifier(visitor);
+        bool allLoaded = true;
+        for (uint32 x = area.low_bound.x_coord; x <= area.high_bound.x_coord; ++x)
+            for (uint32 y = area.low_bound.y_coord; y <= area.high_bound.y_coord; ++y)
+            {
+                Cell const cell(CellCoord(x, y));
+                if (!map->IsGridLoaded(GridCoord(cell.GridX(), cell.GridY())))
+                {
+                    allLoaded = false;
+                    continue;
+                }
+                map->Visit(cell, notifier);
+                if (visitor.snapshot.overflow)
+                    return false; // no further cell traversal after saturation
+            }
+        visitor.snapshot.complete = coverageProven && allLoaded && Present(bot) &&
+            bot->FindMap() == map && !bot->HasDelayedTeleport();
+        return Present(bot) && bot->FindMap() == map;
+    }
+
+    // Value-only compatibility helper; the runtime uses the local visitor
+    // itself so target resolution needs no global registry or second scan.
     inline NearbySnapshot<> ReadNativeNearby(Player* bot, bool owningMap,
                                               bool coverageProven)
     {
-        if (!owningMap || !Present(bot) || !bot->FindMap()->IsWorldMap())
-            return {};
-        CellCoord const coord(Acore::ComputeCellCoord(bot->GetPositionX(), bot->GetPositionY()));
-        if (!coord.IsCoordValid())
+        if (!owningMap || !Present(bot))
             return {};
         NativeNearbyVisitor visitor(*bot);
-        Cell::VisitObjects(bot, visitor, DepartureRadius);
-        visitor.snapshot.complete = coverageProven && !visitor.snapshot.overflow &&
-            Present(bot);
+        if (!CollectNativeNearby(bot, visitor, owningMap, coverageProven))
+            visitor.snapshot.complete = false;
         return visitor.snapshot;
     }
 }
