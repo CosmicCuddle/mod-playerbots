@@ -8,6 +8,7 @@
 #include "DynamicPassByBuffAttempt.h"
 #include "DynamicPassByBuffIPBridge.h"
 #include "DynamicPassByBuffNativeAuras.h"
+#include "DynamicPassByBuffRetirement.h"
 #include "SpellDefines.h"
 
 namespace DynamicPassByBuff
@@ -46,13 +47,16 @@ namespace DynamicPassByBuff
         bool terminalTrackingReady = false;
     };
 
+#if defined(COSMIC_SPELL_CAST_RETIREMENT_RECEIPT_VERSION) && COSMIC_SPELL_CAST_RETIREMENT_RECEIPT_VERSION == 1
     // Final synchronous guard for the native attempt. Caller must bind to
     // the same current coordinator, reserve and consume exactly once first.
     // Rechecks identity, progression, aura and caster state immediately
     // before normal Core casting. No generic PlayerbotAI cast helper.
+    template<std::size_t Capacity>
     inline NativeOutcome BeginNativeBuff(Player* bot, Player* target,
                                          std::uint32_t spell, Reservation token,
-                                         NativeCastProof const& proof, float radius)
+                                         NativeCastProof const& proof, float radius,
+                                         RetirementTracker<SpellCastRetirementReceipt, Capacity>& tracker)
     {
         if (!proof.owningDomainAndConfigSafe || !proof.terminalTrackingReady ||
             !token || !Present(bot) || !Present(target) ||
@@ -85,15 +89,21 @@ namespace DynamicPassByBuff
         // range, facing, spell scripts and all other native restrictions.
         // No triggered flags, selection change, move/stop, stand or form
         // changes are requested by this adapter.
-        SpellCastResult const result = bot->CastSpell(target, spell,
-            CastSpellExtraArgs(TRIGGERED_NONE));
+        auto receipt = tracker.Track(token);
+        if (!receipt)
+            return NativeOutcome::NotStarted;
+        CastSpellExtraArgs args(TRIGGERED_NONE);
+        args.RetirementReceipt = receipt;
+        SpellCastResult const result = bot->CastSpell(target, spell, args);
 
-        // A rejected prepare is terminal, not a success. SPELL_CAST_OK
-        // only means the prepare call accepted the request, and is not
-        // evidence of impact or terminal settlement. Hold reservation
-        // until an exact native observer confirms completion/cancellation.
-        return result == SPELL_CAST_OK ? NativeOutcome::PendingOrUnknown :
-            NativeOutcome::ConfirmedTerminal;
+        // A rejected prepare or exact retirement is terminal, not proof
+        // that an aura was applied. Never discard a claimed pending receipt.
+        // AttemptOne settles synchronous terminal results; the owning
+        // coordinator polls unresolved receipts before subsequent attempts.
+        if (tracker.ForgetResolved(token, result != SPELL_CAST_OK))
+            return NativeOutcome::ConfirmedTerminal;
+        return NativeOutcome::PendingOrUnknown;
     }
+#endif
 }
 #endif
