@@ -715,7 +715,7 @@ public:
         if (!holder)
             return false;
 
-        holder->OnBotLogin(bot);
+        holder->OnBotLogin(bot, m_masterAccountId == 0);
         return true;
     }
 
