@@ -250,6 +250,17 @@ namespace DynamicPassByBuff
             return free->token;
         }
 
+        bool IsPending(Reservation token) const
+        {
+            if (!token)
+                return false;
+            for (auto const& slot : entries_)
+                if (slot.token.serial == token.serial && slot.token.target == token.target &&
+                    slot.token.bucket == token.bucket && !slot.settled)
+                    return true;
+            return false;
+        }
+
         // Confirmed success, confirmed failure or confirmed cancellation.
         // An unresolved native cast must remain pending regardless of age.
         // Stale/double completion cannot release a newer reservation.
