@@ -5,6 +5,10 @@
  */
 
 #include "PlayerbotAI.h"
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+#include "DynamicPassByBuffNativeRuntime.h"
+#include "TravelMgr.h"
+#endif
 #include "AiFactory.h"
 #include "BudgetValues.h"
 #include "ChannelMgr.h"
@@ -1657,6 +1661,13 @@ void PlayerbotAI::DoNextAction(bool min)
     bool minimal = !this->AllowActivity();
 
     currentEngine->DoNextAction(nullptr, 0, (minimal || min));
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    // Retain the exact engine result for this tick only. Later state changes
+    // cannot turn an executed ordinary action into an idle fallback.
+    Engine* const ordinaryEngine = currentEngine;
+    bool const idleFallback = ordinaryEngine == engines[BOT_STATE_NON_COMBAT] &&
+        ordinaryEngine->PassByIdleFallbackReady();
+#endif
 
     if (minimal)
     {
@@ -1698,6 +1709,54 @@ void PlayerbotAI::DoNextAction(bool min)
         bot->RemoveAurasByType(SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED);
         bot->RemoveAurasByType(SPELL_AURA_MOD_INCREASE_MOUNTED_FLIGHT_SPEED);
     }
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    // Lowest-priority fallback only. No strategy/action replacement.
+    // The explicitly verified build switch remains unset in this increment.
+    if (idleFallback && DynamicPassByBuff::RequestedAtStartup() &&
+        DynamicPassByBuff::ScopedPlayerUpdate::Owns(bot))
+    {
+        using namespace DynamicPassByBuff;
+        auto readIdle = [&]()
+        {
+            IdleTickFacts facts;
+            facts.requested = RequestedAtStartup();
+            facts.compatibleBuild = true; // explicit verified co-build switch
+            facts.owningMap = ScopedPlayerUpdate::Owns(bot);
+            facts.configReadSafe = true; // requires pinned reload exclusion review before build switch
+            if (!facts.requested || !facts.owningMap || !Present(bot))
+                return facts;
+            facts.verifiedAutonomous = !master && !bot->GetGroup() &&
+                bot->GetSession()->IsHeadless() &&
+                PlayerbotIdentityGeneration::Instance().CurrentPassByRandomBotLogin(bot->GetGUID()) != 0;
+            facts.nonCombatEngine = currentEngine == ordinaryEngine &&
+                currentEngine == engines[BOT_STATE_NON_COMBAT] && !bot->IsInCombat();
+            facts.fullActivity = !minimal && !min;
+            facts.ordinaryActionExecuted = !idleFallback;
+            facts.noPendingPriorityWork = idleFallback &&
+                ordinaryEngine->PassByIdleFallbackReady() &&
+                (!reactionEngine || !reactionEngine->IsReacting()) &&
+                !spellInterruptRequested && chatCommands.empty() && chatReplies.empty();
+            if (!facts.verifiedAutonomous || !facts.nonCombatEngine ||
+                !facts.fullActivity || !facts.noPendingPriorityWork)
+                return facts;
+            // Conservative first execution path: stationary, no live travel
+            // commitment. Do not interrupt a movement generator or detour.
+            auto* travel = aiObjectContext->GetValue<TravelTarget*>("travel target")->Get();
+            facts.safeRoute = !bot->isMoving() && !bot->IsMounted() &&
+                !bot->HasDelayedTeleport() && bot->GetMotionMaster() &&
+                bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE &&
+                travel && (travel->getStatus() == TRAVEL_STATUS_NONE ||
+                           travel->getStatus() == TRAVEL_STATUS_EXPIRED);
+            return facts;
+        };
+        if (CanSchedule(readIdle()) && ReadCasterClass(*bot) != Caster::Other)
+        {
+            if (!passByRuntime_)
+                passByRuntime_ = std::make_unique<NativeRuntimeState>();
+            RunNativeIdleTick(bot, *passByRuntime_, readIdle);
+        }
+    }
+#endif
 }
 
 void PlayerbotAI::ReInitCurrentEngine()
