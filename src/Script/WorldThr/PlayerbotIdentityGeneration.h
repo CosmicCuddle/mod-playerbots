@@ -16,13 +16,15 @@
 class PlayerbotIdentityGeneration
 {
 public:
+    enum class PassByIdentity : std::uint8_t { Unknown, RandomBot, Human };
+
     static PlayerbotIdentityGeneration& Instance()
     {
         static PlayerbotIdentityGeneration generations;
         return generations;
     }
 
-    std::uint64_t IssueLogin(ObjectGuid guid, bool verifiedPassByRandomBot = false)
+    std::uint64_t IssueLogin(ObjectGuid guid, PassByIdentity identity = PassByIdentity::Unknown)
     {
         if (!guid.IsPlayer())
             return 0;
@@ -36,7 +38,7 @@ public:
             return 0;
         }
         std::uint64_t generation = _nextLogin++;
-        _logins[key] = LoginRecord{generation, verifiedPassByRandomBot};
+        _logins[key] = LoginRecord{generation, identity};
         AdvanceAmmoScopeLocked(key);
         return generation;
     }
@@ -57,8 +59,29 @@ public:
             return 0;
         std::lock_guard<std::mutex> lock(_mutex);
         auto const it = _logins.find(guid.GetRawValue());
-        return it != _logins.end() && it->second.verifiedPassByRandomBot ?
+        return it != _logins.end() && it->second.identity == PassByIdentity::RandomBot ?
             it->second.generation : 0;
+    }
+
+    std::uint64_t CurrentPassByHumanLogin(ObjectGuid guid) const
+    {
+        if (!guid.IsPlayer())
+            return 0;
+        std::lock_guard<std::mutex> lock(_mutex);
+        auto const it = _logins.find(guid.GetRawValue());
+        return it != _logins.end() && it->second.identity == PassByIdentity::Human ?
+            it->second.generation : 0;
+    }
+
+    // A client character with AI attached is no longer an eligible human.
+    // Do not retire its existing general login/invitation/ammo generations.
+    // Conservative: no re-publication until another verified normal login.
+    void RevokePassByHuman(ObjectGuid guid)
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        auto it = _logins.find(guid.GetRawValue());
+        if (it != _logins.end() && it->second.identity == PassByIdentity::Human)
+            it->second.identity = PassByIdentity::Unknown;
     }
 
     void RetireLogin(ObjectGuid guid)
@@ -123,7 +146,7 @@ private:
     struct LoginRecord
     {
         std::uint64_t generation;
-        bool verifiedPassByRandomBot;
+        PassByIdentity identity;
     };
     std::unordered_map<std::uint64_t, LoginRecord> _logins;
     std::unordered_map<std::uint64_t, std::uint64_t> _invitations;
