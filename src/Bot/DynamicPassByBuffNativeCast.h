@@ -8,7 +8,7 @@
 #include "DynamicPassByBuffAttempt.h"
 #include "DynamicPassByBuffIPBridge.h"
 #include "DynamicPassByBuffNativeAuras.h"
-#include "DynamicPassByBuffRetirement.h"
+#include "DynamicPassByBuffCoordinator.h"
 #include "SpellDefines.h"
 
 namespace DynamicPassByBuff
@@ -52,11 +52,11 @@ namespace DynamicPassByBuff
     // the same current coordinator, reserve and consume exactly once first.
     // Rechecks identity, progression, aura and caster state immediately
     // before normal Core casting. No generic PlayerbotAI cast helper.
-    template<std::size_t Capacity>
+    template<class Tracker>
     inline NativeOutcome BeginNativeBuff(Player* bot, Player* target,
                                          std::uint32_t spell, Reservation token,
                                          NativeCastProof const& proof, float radius,
-                                         RetirementTracker<SpellCastRetirementReceipt, Capacity>& tracker)
+                                         Tracker& tracker)
     {
         if (!proof.owningDomainAndConfigSafe || !proof.terminalTrackingReady ||
             !token || !Present(bot) || !Present(target) ||
