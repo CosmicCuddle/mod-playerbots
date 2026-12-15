@@ -22,7 +22,7 @@ public:
         return generations;
     }
 
-    std::uint64_t IssueLogin(ObjectGuid guid)
+    std::uint64_t IssueLogin(ObjectGuid guid, bool verifiedPassByRandomBot = false)
     {
         if (!guid.IsPlayer())
             return 0;
@@ -36,7 +36,7 @@ public:
             return 0;
         }
         std::uint64_t generation = _nextLogin++;
-        _logins[key] = generation;
+        _logins[key] = LoginRecord{generation, verifiedPassByRandomBot};
         AdvanceAmmoScopeLocked(key);
         return generation;
     }
@@ -45,7 +45,20 @@ public:
     {
         std::lock_guard<std::mutex> lock(_mutex);
         auto const it = _logins.find(guid.GetRawValue());
-        return it == _logins.end() ? 0 : it->second;
+        return it == _logins.end() ? 0 : it->second.generation;
+    }
+
+    // Positive publication from the existing world-thread bot login path only.
+    // Readers must still check the current headless session and autonomy.
+    // Return the login generation as evidence, never a player pointer.
+    std::uint64_t CurrentPassByRandomBotLogin(ObjectGuid guid) const
+    {
+        if (!guid.IsPlayer())
+            return 0;
+        std::lock_guard<std::mutex> lock(_mutex);
+        auto const it = _logins.find(guid.GetRawValue());
+        return it != _logins.end() && it->second.verifiedPassByRandomBot ?
+            it->second.generation : 0;
     }
 
     void RetireLogin(ObjectGuid guid)
@@ -107,7 +120,12 @@ private:
             _ammoScope[key] = _nextAmmoScope++;
     }
     mutable std::mutex _mutex;
-    std::unordered_map<std::uint64_t, std::uint64_t> _logins;
+    struct LoginRecord
+    {
+        std::uint64_t generation;
+        bool verifiedPassByRandomBot;
+    };
+    std::unordered_map<std::uint64_t, LoginRecord> _logins;
     std::unordered_map<std::uint64_t, std::uint64_t> _invitations;
     std::unordered_map<std::uint64_t, std::uint64_t> _ammoScope;
     std::uint64_t _nextAmmoScope = 1;
