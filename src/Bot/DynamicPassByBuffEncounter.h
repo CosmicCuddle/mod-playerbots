@@ -138,6 +138,22 @@ namespace DynamicPassByBuff
             return true;
         }
 
+        std::array<PlayerKey, Capacity> TrackedPlayers() const
+        {
+            std::array<PlayerKey, Capacity> result{};
+            for (std::size_t i = 0; i < Capacity; ++i)
+                result[i] = entries_[i].player;
+            return result;
+        }
+
+        bool IsPresent(PlayerKey player) const
+        {
+            for (auto const& slot : entries_)
+                if (player && slot.player == player && slot.present)
+                    return true;
+            return false;
+        }
+
         std::size_t Size() const
         {
             std::size_t count = 0;
