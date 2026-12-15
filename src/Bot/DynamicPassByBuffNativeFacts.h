@@ -32,6 +32,7 @@ namespace DynamicPassByBuff
     {
         return player && player->IsInWorld() && player->IsAlive() &&
             !player->IsDuringRemoveFromWorld() && !player->IsBeingTeleported() &&
+            !player->HasDelayedTeleport() &&
             player->FindMap() && player->GetSession() &&
             !player->GetSession()->IsLoggingOut() && !player->IsGameMaster();
     }
