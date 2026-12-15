@@ -58,7 +58,10 @@ namespace DynamicPassByBuff
             return facts;
 
         auto const* info = sSpellMgr->GetSpellInfo(rank.id);
-        if (!info || !IsNativeSingleTargetBuff(*info))
+        if (!info || !IsNativeSingleTargetBuff(*info) ||
+            (info->AuraInterruptFlags & AURA_INTERRUPT_FLAG_NOT_SEATED) ||
+            (info->FacingCasterFlags & SPELL_FACING_FLAG_INFRONT &&
+                !bot->HasInArc(3.14159265f, target)))
             return facts;
         facts.instantSingleTarget = true;
         facts.preservesRouteAndState = PreservesCasterAuras(*bot, *info);
