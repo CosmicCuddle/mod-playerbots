@@ -1660,13 +1660,18 @@ void PlayerbotAI::DoNextAction(bool min)
 
     bool minimal = !this->AllowActivity();
 
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    // Capture the engine and route before the ordinary tick. A later engine
+    // switch cannot turn an executed action into an idle fallback.
+    Engine* const ordinaryEngine = currentEngine;
+    bool const stationaryBefore = !bot->isMoving() && bot->GetMotionMaster() &&
+        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE;
+    Map const* const ordinaryMap = bot->FindMap();
+#endif
     currentEngine->DoNextAction(nullptr, 0, (minimal || min));
 #if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
-    // Retain the exact engine result for this tick only. Later state changes
-    // cannot turn an executed ordinary action into an idle fallback.
-    Engine* const ordinaryEngine = currentEngine;
     bool const idleFallback = ordinaryEngine == engines[BOT_STATE_NON_COMBAT] &&
-        ordinaryEngine->PassByIdleFallbackReady();
+        currentEngine == ordinaryEngine && ordinaryEngine->PassByIdleFallbackReady();
 #endif
 
     if (minimal)
@@ -1742,7 +1747,8 @@ void PlayerbotAI::DoNextAction(bool min)
             // Conservative first execution path: stationary, no live travel
             // commitment. Do not interrupt a movement generator or detour.
             auto* travel = aiObjectContext->GetValue<TravelTarget*>("travel target")->Get();
-            facts.safeRoute = !bot->isMoving() && !bot->IsMounted() &&
+            facts.safeRoute = stationaryBefore && bot->FindMap() == ordinaryMap &&
+                !bot->isMoving() && !bot->IsMounted() &&
                 !bot->HasDelayedTeleport() && bot->GetMotionMaster() &&
                 bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE &&
                 travel && (travel->getStatus() == TRAVEL_STATUS_NONE ||
