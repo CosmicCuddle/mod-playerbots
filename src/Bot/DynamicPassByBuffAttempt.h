@@ -35,7 +35,8 @@ namespace DynamicPassByBuff
         return nullptr;
     }
 
-    // Value-only orchestration for one candidate on one owning map domain.
+    // Value-only orchestration for one candidate on the owning map, using
+    // a shared reservation coordinator that survives map changes.
     // Callbacks are synchronous and nonthrowing by contract. They must not
     // retain native pointers, move the bot, perform DB work, or bypass native
     // cast validation. The caller must bind the ledger, coordinator and
@@ -82,14 +83,16 @@ namespace DynamicPassByBuff
         facts.encounterAttemptAvailable = ledger.CanAttempt(target, now);
         if (!Eligible(facts) || !CanChoose(*rank, evaluate(*rank)))
         {
-            shared.Settle(token, now); // no cast has been started
-            return {AttemptStatus::Cancelled, chosen, {}};
+            if (shared.Settle(token, now)) // no cast has been started
+                return {AttemptStatus::Cancelled, chosen, {}};
+            return {AttemptStatus::Pending, chosen, token};
         }
 
         if (!ledger.Consume(target, now))
         {
-            shared.Settle(token, now);
-            return {AttemptStatus::Cancelled, chosen, {}};
+            if (shared.Settle(token, now))
+                return {AttemptStatus::Cancelled, chosen, {}};
+            return {AttemptStatus::Pending, chosen, token};
         }
 
         NativeOutcome const outcome = beginCast(chosen, token);
@@ -100,8 +103,8 @@ namespace DynamicPassByBuff
                 return {AttemptStatus::Settled, chosen, {}};
         }
 
-        // Unknown result or failed settlement remains reserved. A verified
-        // terminal callback on the same owning domain is mandatory.
+        // Unknown result or failed settlement remains reserved. Only exact
+        // terminal evidence permits release; no timer-based eviction.
         return {AttemptStatus::Pending, chosen, token};
     }
 }
