@@ -23,6 +23,8 @@
 #include "Group.h"
 #include "PlayerbotIdentityGeneration.h"
 #include "DynamicPassByBuffRuntimeGate.h"
+#include "DynamicPassByBuffCoordinator.h"
+#include "SpellDefines.h"
 #include "PlayerScript.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotCommandScript.h"
@@ -626,6 +628,11 @@ public:
         sRandomPlayerbotMgr.UpdateSessions();  // Per-bot packet queues, world thread only
         PlayerbotWorldThreadProcessor::instance().Update(diff);
         sRandomPlayerbotMgr.UpdateAI(diff);  // World thread only
+#if defined(COSMIC_SPELL_CAST_RETIREMENT_RECEIPT_VERSION) && COSMIC_SPELL_CAST_RETIREMENT_RECEIPT_VERSION == 1
+        // No allocation or lock when unused; terminal receipts drain even
+        // when the feature is disabled or the originating bot logged out.
+        DynamicPassByBuff::Coordinator<SpellCastRetirementReceipt>::PollIfStarted();
+#endif
     }
 
     // Runs before the sessions are kicked on server shutdown
