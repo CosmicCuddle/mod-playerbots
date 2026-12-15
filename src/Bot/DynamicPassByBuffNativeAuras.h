@@ -12,13 +12,15 @@
 
 namespace DynamicPassByBuff
 {
+    inline constexpr std::size_t MaxNativeAuraApplications = 256;
+
     // Positive, explicit single-unit aura only. Reject unknown target layouts
     // rather than guessing. Sanctuary/dummy effects must also pass this gate.
     inline bool IsNativeSingleTargetBuff(SpellInfo const& info)
     {
         if (info.IsPassive() || !info.IsPositive() || info.IsChanneled() ||
             info.IsAutoRepeatRangedSpell() || info.CalcCastTime() != 0 || info.Speed != 0 ||
-            info.GetDuration() <= 0)
+            info.GetDuration() <= 0 || info.HasAttribute(SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT))
             return false;
         bool hasAura = false;
         for (auto const& effect : info.GetEffects())
@@ -26,7 +28,7 @@ namespace DynamicPassByBuff
             if (!effect.IsEffect())
                 continue;
             auto const target = effect.TargetA.GetTarget();
-            if (effect.Effect != SPELL_EFFECT_APPLY_AURA ||
+            if (effect.Effect != SPELL_EFFECT_APPLY_AURA || effect.ApplyAuraName == SPELL_AURA_NONE ||
                 !info.IsPositiveEffect(effect.EffectIndex) ||
                 (target != TARGET_UNIT_TARGET_ALLY && target != TARGET_UNIT_TARGET_ANY) ||
                 static_cast<unsigned>(effect.TargetB.GetTarget()) != 0 ||
@@ -113,7 +115,8 @@ namespace DynamicPassByBuff
                                                     bool replacementProven = false)
     {
         Family const family = FamilyOf(candidate.Id);
-        if (family == Family::None || !IsNativeSingleTargetBuff(candidate))
+        if (family == Family::None || !IsNativeSingleTargetBuff(candidate) ||
+            target.GetAppliedAuras().size() > MaxNativeAuraApplications)
             return AuraAssessment::Unknown;
         AuraAssessment result = AuraAssessment::MissingAndNonConflicting;
         for (auto const& item : target.GetAppliedAuras())
