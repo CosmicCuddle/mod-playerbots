@@ -543,7 +543,8 @@ void PlayerbotHolder::OnBotLogin(Player* const bot, bool ownerlessWorldLogin)
     bool const verifiedPassByRandomBot = ownerlessWorldLogin &&
         this == static_cast<PlayerbotHolder*>(&sRandomPlayerbotMgr) &&
         bot->GetSession() && bot->GetSession()->IsHeadless() &&
-        !bot->IsGameMaster() && sRandomPlayerbotMgr.IsRandomBot(bot);
+        !bot->IsGameMaster() && sRandomPlayerbotMgr.IsRandomBot(bot) &&
+        !sRandomPlayerbotMgr.IsAddclassBot(bot);
     PlayerbotIdentityGeneration::Instance().IssueLogin(bot->GetGUID(), verifiedPassByRandomBot);
 
     Player* master = botAI->GetMaster();
