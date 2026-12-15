@@ -22,6 +22,7 @@
 #include "GroupScript.h"
 #include "Group.h"
 #include "PlayerbotIdentityGeneration.h"
+#include "DynamicPassByBuffRuntimeGate.h"
 #include "PlayerScript.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotCommandScript.h"
@@ -604,6 +605,8 @@ public:
         LOG_INFO("server.loading", "Load Playerbots Config...");
 
         sPlayerbotAIConfig.Initialize();
+        DynamicPassByBuff::SetStartupRequest(sPlayerbotAIConfig.Enabled &&
+            sConfigMgr->GetOption<bool>("Playerbots.DynamicPassByBuffing.Enabled", false));
 
         LOG_INFO("server.loading", ">> Loaded playerbots config in {} ms", GetMSTimeDiffToNow(oldMSTime));
         LOG_INFO("server.loading", " ");
