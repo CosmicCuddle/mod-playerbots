@@ -173,7 +173,11 @@ void PlayerbotHolder::AddPlayerBot(ObjectGuid playerGuid, uint32 masterAccountId
 
     botLoading.emplace(playerGuid, PendingBotLogin{masterAccountId, botSession, false});
 
+#if defined(COSMIC_SHARED_CHARACTER_LOGIN_QUERY_API_VERSION) && COSMIC_SHARED_CHARACTER_LOGIN_QUERY_API_VERSION >= 1
+    botSession->QueueCharacterLoginQuery(holder)
+#else
     botSession->AddQueryHolderCallback(CharacterDatabase.DelayQueryHolder(holder))
+#endif
         .AfterComplete(
             [botSession](SQLQueryHolderBase const& queryHolder)
             {
