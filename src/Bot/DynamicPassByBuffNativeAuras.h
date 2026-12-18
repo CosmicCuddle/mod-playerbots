@@ -124,7 +124,7 @@ namespace DynamicPassByBuff
         auto const id = static_cast<int32>(candidate.Id);
         for (int32 offset : {int32(SPELL_LINK_CAST), int32(SPELL_LINK_HIT), int32(SPELL_LINK_AURA)})
             if (sSpellMgr->GetSpellLinked(id + offset) ||
-                sSpellMgr->GetSpellLinked(-id + offset))
+                sSpellMgr->GetSpellLinked(-id - offset))
                 return nullptr;
 
         auto const* companion = sSpellMgr->GetSpellInfo(67480);
