@@ -1,3 +1,26 @@
+# Dynamic Playerbot Buffing — release and acceptance status
+
+Owner: CosmicCuddle. Vanilla-only unsolicited, normal native instant single-target buffs. This release candidate promotes the source of the owner-tested Core and Playerbots composition. It does not certify all gameplay edge cases or deploy new server binaries.
+
+## Configuration and build
+
+- Compatible Core receipt: CosmicCuddle/azerothcore-wotlk tested revision `f55887e37531ced1d91974222dae8c95a936bd7b`. Tested Playerbots revision: `ea603b2b4ee6b8be19637c925cc2274aa1ab773d`. Individual Progression tree at `3246f8e078888eddea06bdb0c246b26cb436ca23` matches the tested IP tree; no IP update required by this feature.
+- Explicit `-DCOSMIC_DYNAMIC_PASS_BY_BUFF_BUILD=ON` on a static Playerbots/IP composition compiles the same runtime, upgrade and restricted-Thorns gates as the owner-tested build (default OFF). The temporary TEST_RUNTIME, TEST_UPGRADES and TEST_THORNS cache switches are no longer used; existing BUILD=ON installations retain the tested feature composition on their next configure. The three old cache entries can be left alone or removed from a disposable build cache; do not reset an existing build.
+- `Playerbots.DynamicPassByBuffing.Enabled = 0` is the distributed default; use 1 only for an approved compatible installation and restart. An ordinary build without compatible native receipt remains fail closed. No SQL/DBC or new client patch is required.
+- Optional `-DCOSMIC_DYNAMIC_PASS_BY_BUFF_DIAGNOSTICS=ON` enables the bounded 30-second counters and ordinary-action samples for troubleshooting. Default OFF removes recurring diagnostic work and logs; startup messages remain. Diagnostics do not control gameplay decisions.
+
+## Evidence and known limitations
+
+The owner received Arcane Intellect and Power Word: Fortitude in controlled gameplay. Five subsequent diagnostic intervals recorded 2,749 scheduling opportunities, 1,467 scans, two native successful cast results and zero native cast rejections, with 6,588 verified BG maintenance no-op discards. The sampled counters do not independently identify recipients, spell ranks or receipt retirement. All ten approved families remain implemented, but eight are not live-certified; exact rank and upgrade, duplicate/reentry protection, Thorns and Sanctuary behavior, BG/loot, performance and broader regression remain open. The source has standalone policy/encounter tests, prior isolated native compilation and the owner-reported full tested composition build; release packaging changes require their own verification. No stable merge is a deployment authorization.
+
+Use the existing test sources for policy regressions. The old pinned disposable runner is retained on the test branch only; it was not suitable for this release tree and did not supply the Core identity-test dependencies. Rollback restores the previous compatible Core/Playerbots pair or disables the restart-only runtime request. Never mix incompatible binaries. See the rolling handover for current evidence and approved changes.
+
+---
+
+# Historical development register
+
+The sections below preserve development history and older source-only status statements. The release status above supersedes those old statements.
+
 # Dynamic pass-by buffing — development and acceptance register
 
 Owner: CosmicCuddle. Isolated development only; no native compilation, merge, production deployment or data/config modification authorised. This increment is **inert**: no live caller, no new config key or database migration. Stable base fa77a68e753bea9555b9c33400e3659fcb7106a7 (PLR/FAP release). Core compatibility pin 8f3cb2b254c821d9833a3b3027e498889accece2; IP b7d1eaf2260b05266b29f7c30e2c5f87e87821d0. These are source pins, not installed evidence.
