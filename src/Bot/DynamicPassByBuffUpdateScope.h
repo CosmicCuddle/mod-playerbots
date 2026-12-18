@@ -8,8 +8,8 @@
 #include "DynamicPassByBuffRuntimeGate.h"
 #include "SpellDefines.h"
 
-// This explicit integration switch is NOT set in the build system yet.
-// A verified pinned co-build and config reload/ownership review are required.
+// Explicit opt-in build requires the static IP bridge and compatible
+// native Core receipt. Runtime activation remains restart-only.
 // No native dispatch or per-AI allocation on the ordinary build.
 #if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_VERIFIED) && COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_VERIFIED == 1 && \
     defined(COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE) && COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE == 1 && \
