@@ -5,11 +5,40 @@
 #ifndef PLAYERBOTS_DYNAMIC_PASS_BY_BUFF_SCHEDULING_H
 #define PLAYERBOTS_DYNAMIC_PASS_BY_BUFF_SCHEDULING_H
 
+#include <string_view>
+
 namespace DynamicPassByBuff
 {
+    // Only an empty queue or a reviewed routine action at its normal
+    // relevance may yield one tick. Never elevate over an unknown action,
+    // a prerequisite continuation, or a boosted priority.
+    constexpr bool IsRoutinePassBySlot(std::string_view name, float relevance,
+                                        bool prerequisiteContinuation)
+    {
+        if (prerequisiteContinuation || !(relevance >= 0.0f))
+            return false;
+        if (name.empty())
+            return relevance == 0.0f;
+        if (name == "new rpg status update")
+            return relevance <= 11.0f;
+        if (name == "choose travel target")
+            return relevance <= 6.0f;
+        if (name == "choose rpg target" || name == "move to rpg target")
+            return relevance <= 5.0f;
+        if (name == "new rpg wander random" || name == "new rpg wander npc" ||
+            name == "new rpg go camp" || name == "new rpg go grind")
+            return relevance <= 3.0f;
+        if (name == "move random" || name == "rpg stay" || name == "rpg work" ||
+            name == "rpg emote")
+            return relevance <= 1.101f;
+        if (name == "rpg" || name == "travel" || name == "move to travel target")
+            return relevance <= 1.0f;
+        return false;
+    }
+
     // No action injection after a successful ordinary engine action.
     // A false DoNextAction result alone is not proof of safe idleness:
-    // failed/queued prerequisites, reactions and route commitments also matter.
+    // queued prerequisites, reactions and route commitments also matter.
     struct IdleTickFacts
     {
         bool requested = false;
