@@ -1779,6 +1779,17 @@ void PlayerbotAI::DoNextAction(bool min)
     if (requestBefore && !minimal && !min &&
         ordinaryEngine == engines[BOT_STATE_NON_COMBAT])
     {
+        // Initialize only qualifying autonomous caster state before the
+        // queue slot. No scanning or cast before scheduler authorization.
+        if (!passByRuntime_ && Present(bot) && bot->FindMap()->IsWorldMap() &&
+            PassByIPConfig.ReadCap() >= 0 && !bot->IsInCombat() &&
+            !master && !bot->GetGroup() &&
+            PlayerbotIdentityGeneration::Instance().CurrentPassByRandomBotLogin(bot->GetGUID()) != 0)
+        {
+            passByRuntime_ = std::make_unique<NativeRuntimeState>();
+            passByRuntime_->encounters.Prime(
+                Coordinator<SpellCastRetirementReceipt>::Now(), bot->GetGUID().GetRawValue());
+        }
         ordinaryEngine->DoNextActionWithPassBy(false, tryPassBy);
         if (!slotReached)
             RecordDiagnostic(Diagnostic::OrdinaryBusy);
