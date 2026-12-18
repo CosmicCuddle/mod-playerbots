@@ -310,7 +310,7 @@ bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
                 }
 
 #if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
-                if (attempt && !passByArbitration.offered && !passByArbitration.ordinaryStarted)
+                if (DynamicPassByBuff::DiagnosticsEnabled && attempt && !passByArbitration.offered && !passByArbitration.ordinaryStarted)
                 {
                     using namespace DynamicPassByBuff;
                     RecordDiagnostic(Diagnostic::QueueExecutionBlocked);
