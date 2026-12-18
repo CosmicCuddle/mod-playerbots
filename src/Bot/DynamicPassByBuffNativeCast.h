@@ -85,7 +85,15 @@ namespace DynamicPassByBuff
             return facts;
 
         facts.nativeCastAllowed = true; // preliminary, NOT a CheckCast result
+#if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_UPGRADE_VERIFIED) && COSMIC_DYNAMIC_PASS_BY_BUFF_UPGRADE_VERIFIED == 1
+        // Explicitly separate from ordinary runtime activation. The pinned
+        // global script modifier/duration hooks, actual amount and native
+        // replacement behavior must be tested before setting this switch.
+        auto const predicted = PreviewNativeScalarBuff(*bot, *info);
+        facts.aura = ReadNativeAuraAssessment(*bot, *target, *info, predicted, ValidEffects(predicted));
+#else
         facts.aura = ReadNativeAuraAssessment(*bot, *target, *info);
+#endif
         return facts;
     }
 
@@ -132,9 +140,12 @@ namespace DynamicPassByBuff
             return NativeOutcome::NotStarted;
         auto const candidate = ReadNativeCandidate(bot, target, *rank, progression,
             proof.pair.priorityAndRouteSafe);
-        if (!CanChoose(*rank, candidate) ||
-            candidate.aura != AuraAssessment::MissingAndNonConflicting)
+        if (!CanChoose(*rank, candidate))
             return NativeOutcome::NotStarted;
+#if !defined(COSMIC_DYNAMIC_PASS_BY_BUFF_UPGRADE_VERIFIED) || COSMIC_DYNAMIC_PASS_BY_BUFF_UPGRADE_VERIFIED != 1
+        if (candidate.aura != AuraAssessment::MissingAndNonConflicting)
+            return NativeOutcome::NotStarted;
+#endif
 
         // Core Spell::prepare handles real mana, reagents, GCD, cooldown,
         // range, facing, spell scripts and all other native restrictions.
