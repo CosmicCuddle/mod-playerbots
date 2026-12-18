@@ -8,6 +8,9 @@
 #if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
 #include "DynamicPassByBuffScheduling.h"
 #include "DynamicPassByBuffDiagnostics.h"
+#include "DynamicPassByBuffNativeFacts.h"
+#include "BattleGroundJoinAction.h"
+#include <typeinfo>
 #include <algorithm>
 #include <chrono>
 #endif
@@ -225,7 +228,41 @@ bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
         Event event = basket->getEvent();
         ActionNode* actionNode = queue.Pop();  // NOTE: Pop() deletes basket
         Action* action = InitializeAction(actionNode);
-
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+        // Only the exact audited BGStrategyCheckAction can be a proven
+        // no-op here. Its Execute checks for a battleground/strategy
+        // mismatch and otherwise returns false without changing state.
+        // Preserve normal handling if any listener/dependency or real BG
+        // transition could matter. In particular never bypass loot rolls.
+        bool bgNoOp = false;
+        if (attempt && !minimal && !testMode && passByArbitration.CanConsider() &&
+            action && actionNode->getName() == "bg strategy check" &&
+            typeid(*action) == typeid(BGStrategyCheckAction))
+        {
+            Player* bot = botAI->GetBot();
+            using namespace DynamicPassByBuff;
+            BGStrategyNoOpFacts facts;
+            facts.activeArbitration = ScopedPlayerUpdate::Owns(bot) && Present(bot) &&
+                bot->FindMap()->IsWorldMap() && !bot->IsInCombat() &&
+                !bot->GetGroup() && !botAI->GetMaster();
+            facts.exactAction = true;
+            facts.outsideBattleground = !bot->InBattleground() && !bot->GetBattleground();
+            facts.noBattlegroundQueue = !bot->InBattlegroundQueue();
+            facts.noBattlegroundStrategy = !botAI->HasStrategy("battleground", BOT_STATE_NON_COMBAT);
+            facts.noContinuation = !skipPrerequisites;
+            facts.noListeners = actionExecutionListeners.Empty();
+            facts.noDependencies = actionNode->getPrerequisites().empty() &&
+                actionNode->getAlternatives().empty() && actionNode->getContinuers().empty();
+            facts.noDebug = !botAI->HasStrategy("debug", BOT_STATE_NON_COMBAT);
+            bgNoOp = CanDiscardBGStrategyCheck(facts);
+        }
+        if (bgNoOp)
+        {
+            DynamicPassByBuff::RecordDiagnostic(DynamicPassByBuff::Diagnostic::BGStrategyNoOpDiscarded);
+            LogAction("A:%s - VERIFIED NO-OP", actionNode->getName().c_str());
+        }
+        else
+#endif
         if (!action)
         {
             LogAction("A:%s - UNKNOWN", actionNode->getName().c_str());
