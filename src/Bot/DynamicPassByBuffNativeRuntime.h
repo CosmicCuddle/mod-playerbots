@@ -45,20 +45,20 @@ namespace DynamicPassByBuff
     // the state nor the coordinator retains native player/map pointers.
     // Route proof is refreshed immediately before selection and dispatch.
     template<class ReadIdle>
-    void RunNativeIdleTick(Player* bot, NativeRuntimeState& state,
+    bool RunNativeIdleTick(Player* bot, NativeRuntimeState& state,
                            ReadIdle readIdle)
     {
         if (!CanSchedule(readIdle()) || !ScopedPlayerUpdate::Owns(bot) ||
             !Present(bot) || bot->HasPendingTeleport() || !bot->FindMap()->IsWorldMap())
-            return;
+            return false;
         Caster const caster = ReadCasterClass(*bot);
         if (caster == Caster::Other)
-            return;
+            return false;
 
         using Shared = Coordinator<SpellCastRetirementReceipt>;
         auto const now = Shared::Now();
         if (!state.encounters.BeginScan(now, bot->GetGUID().GetRawValue()))
-            return;
+            return false;
         Map const* map = bot->FindMap();
         // World maps have a stable map/instance key for the current process.
         // A new map key does not establish departure on its first scan.
@@ -70,7 +70,7 @@ namespace DynamicPassByBuff
         if (!CollectNativeNearby(bot, visitor, true, true))
         {
             RecordDiagnostic(Diagnostic::ScanFailed);
-            return; // partial overflow or transitional state: no cast
+            return false; // partial overflow or transitional state: no cast
         }
         auto const candidates = state.encounters.Apply(visitor.snapshot, now, domain);
         if (!candidates[0].key)
@@ -161,6 +161,7 @@ namespace DynamicPassByBuff
             RecordDiagnostic(Diagnostic::Selected);
 
             auto& shared = Shared::Instance();
+            bool dispatchReached = false;
             auto beginCast = [&](std::uint32_t spell, Reservation token)
             {
                 auto const idle = readIdle();
@@ -175,6 +176,7 @@ namespace DynamicPassByBuff
                 // Exact receipt API plus the process-lifetime shared
                 // coordinator; still subject to native lifecycle validation.
                 proof.terminalTrackingReady = true;
+                dispatchReached = true;
                 return BeginNativeBuff(bot, target, spell, token, proof, DetectionRadius, shared);
             };
             auto const result = AttemptOne(state.encounters.ledger, shared,
@@ -190,8 +192,9 @@ namespace DynamicPassByBuff
             // Never continue through borrowed pointers after dispatch:
             // native scripts could have changed player/map state.
             if (result.status != AttemptStatus::Skipped)
-                return;
+                return dispatchReached;
         }
+        return false;
     }
 }
 #endif
