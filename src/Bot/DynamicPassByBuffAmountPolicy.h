@@ -23,7 +23,9 @@ namespace DynamicPassByBuff
 
         bool Add(bool percent, std::int32_t value)
         {
-            if (!verified || value < -1000000 || value > 1000000)
+            // Negative modifiers can interact with native skip-at-zero
+            // behavior. Exclude them from this initial verified subset.
+            if (!verified || value < 0 || value > 1000000)
                 return verified = false;
             if (percent)
                 multiplier += static_cast<float>(value) / 100.0f;
