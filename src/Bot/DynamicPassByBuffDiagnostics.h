@@ -53,6 +53,7 @@ namespace DynamicPassByBuff
         ScanDeferred,
         QueueExecutionBlocked,
         QueuePrerequisitesBlocked,
+        BGStrategyNoOpDiscarded,
         Count
     };
 
@@ -94,7 +95,8 @@ namespace DynamicPassByBuff
         "scan_preconditions_rejected",
         "scan_deferred",
         "queue_execution_blocked",
-        "queue_prerequisites_blocked"
+        "queue_prerequisites_blocked",
+        "bg_strategy_noop_discarded"
     }};
 
     inline void RecordDiagnostic(Diagnostic kind) noexcept
