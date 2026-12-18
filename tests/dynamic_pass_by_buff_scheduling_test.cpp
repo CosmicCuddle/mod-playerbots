@@ -25,6 +25,26 @@ static_assert(!IsRoutinePassBySlot("unknown", 0.1f, false));
 static_assert(!IsRoutinePassBySlot("travel", -1.0f, false));
 static_assert(!IsRoutinePassBySlot("", 1.0f, false));
 static_assert(!IsRoutinePassBySlot("move random", 2.0f, false));
+constexpr bool TestRoutineArbitration()
+{
+    RoutineArbitration a;
+    if (a.TakeOffer(false) || !a.CanConsider()) return false;
+    if (a.TakeOffer(false) || !a.TakeOffer(true)) return false;
+    if (a.TakeOffer(true) || a.CanConsider()) return false;
+
+    RoutineArbitration b;
+    b.ordinaryStarted = true; // even a failed execution prohibits injection
+    if (b.TakeOffer(true)) return false;
+
+    RoutineArbitration c;
+    c.prerequisitesQueued = true;
+    if (c.TakeOffer(true)) return false;
+
+    RoutineArbitration d;
+    if (d.TakeOffer(false) || d.TakeOffer(false)) return false;
+    return d.TakeOffer(true); // ordinary engine discarded unusable work
+}
+static_assert(TestRoutineArbitration());
 int main()
 {
     auto f = idle;
