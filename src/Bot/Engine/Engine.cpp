@@ -156,6 +156,17 @@ bool Engine::DoNextActionWithPassBy(bool minimal, std::function<bool()> const& a
     return DoNextActionImpl(minimal, &attempt);
 }
 
+bool Engine::PassByRoutineSlotReady()
+{
+    if (testMode)
+        return false;
+    auto* top = queue.Peek();
+    return top ?
+        (top->getAction() && DynamicPassByBuff::IsRoutinePassBySlot(
+            top->getAction()->getName(), top->getRelevance(), top->isSkipPrerequisites())) :
+        queue.Size() == 0;
+}
+
 bool Engine::DoNextActionImpl(bool minimal, std::function<bool()> const* attempt)
 #else
 bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
@@ -181,16 +192,8 @@ bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
     // Decide against the actual highest-priority queued ordinary work before
     // popping anything. One synchronous opportunity only. If no native
     // dispatch is reached, execute the ordinary queue exactly as before.
-    if (attempt && !minimal && !testMode)
-    {
-        auto* top = queue.Peek();
-        bool const routine = top ?
-            (top->getAction() && DynamicPassByBuff::IsRoutinePassBySlot(
-                top->getAction()->getName(), top->getRelevance(), top->isSkipPrerequisites())) :
-            queue.Size() == 0;
-        if (routine && (*attempt)())
-            return true; // do not touch the queue or run a second action after dispatch
-    }
+    if (attempt && !minimal && PassByRoutineSlotReady() && (*attempt)())
+        return true; // do not touch the queue or run a second action after dispatch
 #endif
 
     uint32 iterations = 0;
