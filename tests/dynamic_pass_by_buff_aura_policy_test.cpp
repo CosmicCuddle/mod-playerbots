@@ -44,6 +44,35 @@ static_assert(CombineAuraAssessment(AuraAssessment::SafeStrictUpgrade,AuraAssess
 static_assert(CombineAuraAssessment(AuraAssessment::SafeStrictUpgrade,AuraAssessment::Unknown) == AuraAssessment::Unknown);
 static_assert(CombineAuraAssessment(AuraAssessment::Unknown,AuraAssessment::Conflict) == AuraAssessment::Conflict);
 static_assert(CombineAuraAssessment(AuraAssessment::SafeStrictUpgrade,AuraAssessment::MissingAndNonConflicting) == AuraAssessment::SafeStrictUpgrade);
+// Mark rank 1 has armor only; rank 2/3 also grant stats; rank 4+ adds resistance.
+constexpr EffectSet MarkArmor(std::int64_t armor)
+{
+    auto set = Mark(armor, 1, 1);
+    set.count = 1;
+    return set;
+}
+constexpr EffectSet MarkArmorStats(std::int64_t armor, std::int64_t stats)
+{
+    auto set = Mark(armor, stats, 1);
+    set.count = 2;
+    return set;
+}
+static_assert(VerifiedMarkShape(1126,MarkArmor(25)));
+static_assert(VerifiedMarkShape(5232,MarkArmorStats(65,2)));
+static_assert(VerifiedMarkShape(5234,Mark(150,6,5)));
+static_assert(!VerifiedMarkShape(21849,Mark(150,6,5)));
+static_assert(!VerifiedMarkShape(5232,Mark(150,6,5)));
+static_assert(CompareSameFamily(MarkArmorStats(65,2),MarkArmor(25),1000,500,true,5232,1126) == AuraAssessment::SafeStrictUpgrade);
+static_assert(CompareSameFamily(Mark(150,6,5),MarkArmorStats(105,4),1000,500,true,5234,6756) == AuraAssessment::SafeStrictUpgrade);
+static_assert(CompareSameFamily(Mark(150,6,5),MarkArmor(25),1000,500,true,5234,1126) == AuraAssessment::SafeStrictUpgrade);
+static_assert(CompareSameFamily(MarkArmorStats(25,2),MarkArmor(25),1000,500,true,5232,1126) == AuraAssessment::SafeStrictUpgrade);
+static_assert(CompareSameFamily(MarkArmorStats(24,2),MarkArmor(25),1000,500,true,5232,1126) == AuraAssessment::Conflict);
+static_assert(CompareSameFamily(Mark(150,3,5),MarkArmorStats(105,4),1000,500,true,5234,6756) == AuraAssessment::Conflict);
+static_assert(CompareSameFamily(Mark(150,6,5),MarkArmorStats(105,4),1000,500,false,5234,6756) == AuraAssessment::Conflict);
+static_assert(CompareSameFamily(Mark(150,6,5),MarkArmorStats(105,4),100,500,true,5234,6756) == AuraAssessment::Conflict);
+static_assert(CompareSameFamily(MarkArmorStats(65,2),MarkArmor(25),1000,500,true,5232,21849) == AuraAssessment::Unknown);
+static_assert(CompareSameFamily(MarkArmorStats(65,2),MarkArmor(25),1000,500,true) == AuraAssessment::Unknown);
+static_assert(CompareSameFamily(MarkArmorStats(65,2),Mark(150,6,5),1000,500,true,5232,5234) == AuraAssessment::Unknown);
 int main()
 {
     auto duplicate = Mark(300,12,20);
