@@ -228,9 +228,18 @@ namespace DynamicPassByBuff
                 // chain require stronger native replacement evidence.
                 if (++sameFamilyCount > 1)
                     return AuraAssessment::Unknown;
+                bool existingVanilla = false;
+                for (auto const& rank : VanillaRanks)
+                    if (rank.id == existing->Id && rank.family == family)
+                    {
+                        existingVanilla = true;
+                        break;
+                    }
                 result = CombineAuraAssessment(result, CompareSameFamily(predicted,
                     ReadAppliedEffects(*app), candidate.GetDuration(), aura->GetDuration(),
-                    replacementProven && other == family &&
+                    replacementProven && other == family && existingVanilla &&
+                        IsNativeSingleTargetBuff(*existing) &&
+                        candidate.SpellFamilyName == existing->SpellFamilyName &&
                         ProvenSimpleReplacement(bot, target, candidate, *aura),
                     candidate.Id, existing->Id));
                 continue;
