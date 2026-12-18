@@ -85,6 +85,12 @@ Playerbots.Enabled = 1
 # Enable randombot system
 Playerbots.RandomBotAutologin = 1
 
+# Dynamic pass-by buffs (Vanilla; development preview).
+# Default OFF. Restart-only request; activation also requires the compatible
+# native receipt, Individual Progression bridge and runtime integration.
+# This source increment does not enable any live buffing behaviour.
+Playerbots.DynamicPassByBuffing.Enabled = 0
+
 # Randombot count
 Playerbots.MinRandomBots = 500
 Playerbots.MaxRandomBots = 500

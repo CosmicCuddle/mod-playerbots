@@ -145,6 +145,10 @@ void Engine::Init()
 bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
 {
     LogAction("--- AI Tick ---");
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    passByIdleFallbackReady_ = false;
+    bool ordinaryUsefulActionSeen = false;
+#endif
 
     if (sPlayerbotAIConfig.LogValuesPerTick)
         LogValues();
@@ -185,6 +189,11 @@ bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
         }
         else if (action->isUseful())
         {
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+            // Even an impossible/blocked/failed useful action is evidence
+            // of ordinary work. Do not treat it as a safe idle interval.
+            ordinaryUsefulActionSeen = true;
+#endif
             // Apply multipliers early to avoid unnecessary iterations
             for (Multiplier* multiplier : multipliers)
             {
@@ -263,6 +272,10 @@ bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
         LogAction("no actions executed");
 
     queue.RemoveExpired();
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    passByIdleFallbackReady_ = !minimal && !testMode && !actionExecuted &&
+        !ordinaryUsefulActionSeen && queue.Size() == 0;
+#endif
 
     return actionExecuted;
 }

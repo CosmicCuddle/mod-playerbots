@@ -8,6 +8,7 @@
 #define PLAYERBOTS_ENGINE_H
 
 #include "Multiplier.h"
+#include "DynamicPassByBuffUpdateScope.h"
 #include "PlayerbotAIAware.h"
 #include "Queue.h"
 #include "Strategy.h"
@@ -80,6 +81,9 @@ public:
     std::string const GetLastAction() { return lastAction; }
 
     virtual bool DoNextAction(Unit*, uint32 depth = 0, bool minimal = false);
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    bool PassByIdleFallbackReady() const { return passByIdleFallbackReady_; }
+#endif
     ActionResult ExecuteAction(std::string const name, Event event = Event(), std::string const qualifier = "");
 
     void AddActionExecutionListener(ActionExecutionListener* listener) { actionExecutionListeners.Add(listener); }
@@ -112,6 +116,9 @@ protected:
     virtual bool ListenAndExecute(Action* action, Event event);
 
     Queue queue;
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    bool passByIdleFallbackReady_ = false;
+#endif
     std::vector<TriggerNode*> triggers;
     std::vector<Multiplier*> multipliers;
     AiObjectContext* aiObjectContext;
