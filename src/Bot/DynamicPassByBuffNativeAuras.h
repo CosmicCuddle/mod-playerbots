@@ -231,7 +231,8 @@ namespace DynamicPassByBuff
                 result = CombineAuraAssessment(result, CompareSameFamily(predicted,
                     ReadAppliedEffects(*app), candidate.GetDuration(), aura->GetDuration(),
                     replacementProven && other == family &&
-                        ProvenSimpleReplacement(bot, target, candidate, *aura)));
+                        ProvenSimpleReplacement(bot, target, candidate, *aura),
+                    candidate.Id, existing->Id));
                 continue;
             }
 
