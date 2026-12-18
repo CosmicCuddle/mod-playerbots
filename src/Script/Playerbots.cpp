@@ -24,6 +24,9 @@
 #include "PlayerbotIdentityGeneration.h"
 #include "DynamicPassByBuffRuntimeGate.h"
 #include "DynamicPassByBuffUpdateScope.h"
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+#include "DynamicPassByBuffDiagnostics.h"
+#endif
 #if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE) && COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE == 1
 #include "DynamicPassByBuffIPBridge.h"
 #endif
@@ -634,6 +637,12 @@ public:
         sPlayerbotAIConfig.Initialize();
         DynamicPassByBuff::SetStartupRequest(sPlayerbotAIConfig.Enabled &&
             sConfigMgr->GetOption<bool>("Playerbots.DynamicPassByBuffing.Enabled", false));
+        LOG_INFO("server.loading", "DynamicPassByBuff startup: requested={} runtime={}",
+            DynamicPassByBuff::RequestedAtStartup(), COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE);
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+        LOG_INFO("server.loading", "DynamicPassByBuff startup: ip_cap={}",
+            DynamicPassByBuff::PassByIPConfig.ReadCap());
+#endif
 
         LOG_INFO("server.loading", ">> Loaded playerbots config in {} ms", GetMSTimeDiffToNow(oldMSTime));
         LOG_INFO("server.loading", " ");
@@ -657,6 +666,21 @@ public:
         // No allocation or lock when unused; terminal receipts drain even
         // when the feature is disabled or the originating bot logged out.
         DynamicPassByBuff::Coordinator<SpellCastRetirementReceipt>::PollIfStarted();
+#endif
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+        if (DynamicPassByBuff::RequestedAtStartup())
+        {
+            static uint32 elapsed = 0;
+            constexpr uint32 interval = 30000;
+            if (diff >= interval - elapsed)
+            {
+                elapsed = 0;
+                LOG_INFO("server.loading", "DynamicPassByBuff interval: {}",
+                    DynamicPassByBuff::DrainDiagnostics());
+            }
+            else
+                elapsed += diff;
+        }
 #endif
     }
 
