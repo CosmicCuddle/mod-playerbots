@@ -2,13 +2,13 @@
  * Naxxramas pass-by buffing, approved by CosmicCuddle.
  * GPL v2 or (at your option) later.
  */
+// A disabled build must not require the paired Core teleport API or IP.
+#if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE) && COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE == 1
 #include "DynamicPassByBuffIPBridge.h"
 
 // The two modules define unrelated unscoped GENERAL enumerators. Never
 // include IndividualProgression.h in a PlayerbotAI translation unit.
-#if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE) && COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE == 1
 #include "IndividualProgression.h"
-#endif
 
 namespace DynamicPassByBuff
 {
@@ -16,7 +16,6 @@ namespace DynamicPassByBuff
                                                    bool owningDomainAndConfigSafe)
     {
         ProgressionFacts facts;
-#if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE) && COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE == 1
         static_assert(PROGRESSION_PRE_TBC == FirstTbcStage);
         static_assert(PROGRESSION_TBC_TIER_5 == FirstWrathStage);
         static_assert(PROGRESSION_WOTLK_TIER_5 == LastStage);
@@ -41,21 +40,13 @@ namespace DynamicPassByBuff
         facts.botLevel = bot->GetLevel();
         facts.targetLevel = target->GetLevel();
         facts.verified = PassByIPConfig.ReadCap() == cap;
-#else
-        (void)bot;
-        (void)target;
-        (void)owningDomainAndConfigSafe;
-#endif
         return facts;
     }
 
     void PublishNativeIPConfig()
     {
-#if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE) && COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE == 1
         PassByIPConfig.Publish(sIndividualProgression->enabled,
             sIndividualProgression->progressionLimit);
-#else
-        PassByIPConfig.Invalidate();
-#endif
     }
 }
+#endif
