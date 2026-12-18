@@ -13,7 +13,7 @@
 
 namespace DynamicPassByBuff
 {
-    // Test-only aggregate observations. No GUIDs, names, pointers, allocation
+    // Optional aggregate observations. No GUIDs, names, pointers, allocation
     // on map workers, gameplay decisions or extra database queries.
     enum class Diagnostic : std::size_t
     {
@@ -56,6 +56,12 @@ namespace DynamicPassByBuff
         BGStrategyNoOpDiscarded,
         Count
     };
+
+#if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_DIAGNOSTICS_ENABLED) && COSMIC_DYNAMIC_PASS_BY_BUFF_DIAGNOSTICS_ENABLED == 1
+    inline constexpr bool DiagnosticsEnabled = true;
+#else
+    inline constexpr bool DiagnosticsEnabled = false;
+#endif
 
     inline constexpr std::size_t DiagnosticCount = static_cast<std::size_t>(Diagnostic::Count);
     inline std::array<std::atomic<std::uint64_t>, DiagnosticCount> DiagnosticCounts{};
@@ -101,7 +107,8 @@ namespace DynamicPassByBuff
 
     inline void RecordDiagnostic(Diagnostic kind) noexcept
     {
-        DiagnosticCounts[static_cast<std::size_t>(kind)].fetch_add(1, std::memory_order_relaxed);
+        if constexpr (DiagnosticsEnabled)
+            DiagnosticCounts[static_cast<std::size_t>(kind)].fetch_add(1, std::memory_order_relaxed);
     }
 
     // At most one ordinary-action key sample per 10 seconds process-wide.
@@ -110,6 +117,8 @@ namespace DynamicPassByBuff
 
     inline bool TakeQueueSample(std::uint64_t now) noexcept
     {
+        if constexpr (!DiagnosticsEnabled)
+            return false;
         auto next = NextQueueSample.load(std::memory_order_relaxed);
         return now >= next && NextQueueSample.compare_exchange_strong(
             next, now + 10000, std::memory_order_relaxed);
@@ -119,6 +128,8 @@ namespace DynamicPassByBuff
     // funnel: candidate evaluations/rechecks can outnumber encounter counts.
     inline std::string DrainDiagnostics()
     {
+        if constexpr (!DiagnosticsEnabled)
+            return {};
         std::string result;
         for (std::size_t i = 0; i < DiagnosticCount; ++i)
         {
