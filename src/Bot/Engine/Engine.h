@@ -86,6 +86,7 @@ public:
     virtual bool DoNextAction(Unit*, uint32 depth = 0, bool minimal = false);
 #if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
     bool DoNextActionWithPassBy(bool minimal, std::function<bool()> const& attempt);
+    bool PassByRoutineSlotReady();
 #endif
     ActionResult ExecuteAction(std::string const name, Event event = Event(), std::string const qualifier = "");
 
