@@ -160,12 +160,12 @@ namespace DynamicPassByBuff
     inline bool NativeBuffExclusive(SpellInfo const& candidate, SpellInfo const* existing,
                                     bool sameCaster)
     {
-        auto const stack = sSpellMgr->CheckSpellGroupStackRules(&candidate, existing);
-        return candidate.IsAuraExclusiveBySpecificWith(existing) ||
+        bool const exclusive = candidate.IsAuraExclusiveBySpecificWith(existing) ||
             existing->IsAuraExclusiveBySpecificWith(&candidate) ||
             (sameCaster && (candidate.IsAuraExclusiveBySpecificPerCasterWith(existing) ||
-                existing->IsAuraExclusiveBySpecificPerCasterWith(&candidate))) ||
-            stack == SPELL_GROUP_STACK_RULE_EXCLUSIVE ||
+                existing->IsAuraExclusiveBySpecificPerCasterWith(&candidate)));
+        auto const stack = sSpellMgr->CheckSpellGroupStackRules(&candidate, existing);
+        return exclusive || stack == SPELL_GROUP_STACK_RULE_EXCLUSIVE ||
             stack == SPELL_GROUP_STACK_RULE_EXCLUSIVE_HIGHEST ||
             stack == SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT ||
             (stack == SPELL_GROUP_STACK_RULE_EXCLUSIVE_FROM_SAME_CASTER && sameCaster);
@@ -214,7 +214,8 @@ namespace DynamicPassByBuff
 
             // An orphan companion is not evidence that a second Sanctuary
             // is safe. Kings/companion overlaps require native stack proof.
-            if ((companion || family == Family::Kings) && existing->Id == 67480)
+            if (((companion || family == Family::Kings) && existing->Id == 67480) ||
+                (family == Family::Kings && other == Family::Sanctuary))
                 return AuraAssessment::Conflict;
             if (companion && (other == Family::Kings ||
                 NativeBuffExclusive(*companion, existing, sameCaster) ||
