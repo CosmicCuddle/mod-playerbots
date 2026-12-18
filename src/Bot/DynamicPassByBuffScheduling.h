@@ -36,6 +36,29 @@ namespace DynamicPassByBuff
         return false;
     }
 
+    // Permit one offer per tick, after the normal queue has discarded
+    // unusable work, never after any ordinary execution attempt or after
+    // initiating a prerequisite chain. A failed Execute can have effects.
+    struct RoutineArbitration
+    {
+        bool offered = false;
+        bool ordinaryStarted = false;
+        bool prerequisitesQueued = false;
+
+        constexpr bool CanConsider() const
+        {
+            return !offered && !ordinaryStarted && !prerequisitesQueued;
+        }
+
+        constexpr bool TakeOffer(bool routine)
+        {
+            if (!routine || !CanConsider())
+                return false;
+            offered = true;
+            return true;
+        }
+    };
+
     // No action injection after a successful ordinary engine action.
     // A false DoNextAction result alone is not proof of safe idleness:
     // queued prerequisites, reactions and route commitments also matter.
