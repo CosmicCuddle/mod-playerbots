@@ -41,7 +41,7 @@ namespace DynamicPassByBuff
                 if (player == &bot_)
                     continue;
                 if (!player->IsInWorld() || player->IsDuringRemoveFromWorld() ||
-                    player->IsBeingTeleported() || player->HasDelayedTeleport() ||
+                    player->HasPendingTeleport() ||
                     player->FindMap() != bot_.FindMap())
                 {
                     // Transitional observations cannot establish absence.
@@ -94,7 +94,7 @@ namespace DynamicPassByBuff
     inline bool CollectNativeNearby(Player* bot, NativeNearbyVisitor& visitor,
                                    bool owningMap, bool coverageProven)
     {
-        if (!owningMap || !Present(bot) || bot->HasDelayedTeleport() ||
+        if (!owningMap || !Present(bot) || bot->HasPendingTeleport() ||
             !bot->FindMap()->IsWorldMap())
             return false;
         Map* map = bot->FindMap();
@@ -125,7 +125,7 @@ namespace DynamicPassByBuff
                     return false; // no further cell traversal after saturation
             }
         visitor.snapshot.complete = coverageProven && allLoaded && Present(bot) &&
-            bot->FindMap() == map && !bot->HasDelayedTeleport();
+            bot->FindMap() == map && !bot->HasPendingTeleport();
         return Present(bot) && bot->FindMap() == map;
     }
 
