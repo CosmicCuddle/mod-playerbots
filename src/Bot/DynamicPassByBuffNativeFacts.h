@@ -31,8 +31,7 @@ namespace DynamicPassByBuff
     inline bool Present(Player const* player)
     {
         return player && player->IsInWorld() && player->IsAlive() &&
-            !player->IsDuringRemoveFromWorld() && !player->IsBeingTeleported() &&
-            !player->HasDelayedTeleport() &&
+            !player->IsDuringRemoveFromWorld() && !player->HasPendingTeleport() &&
             player->FindMap() && player->GetSession() &&
             !player->GetSession()->IsLoggingOut() && !player->IsGameMaster();
     }
