@@ -49,6 +49,10 @@ namespace DynamicPassByBuff
         AttemptSettled,
         NativeCastOK,
         NativeCastRejected,
+        ScanPreconditionsRejected,
+        ScanDeferred,
+        QueueExecutionBlocked,
+        QueuePrerequisitesBlocked,
         Count
     };
 
@@ -86,12 +90,27 @@ namespace DynamicPassByBuff
         "attempt_pending",
         "attempt_settled",
         "native_cast_ok",
-        "native_cast_rejected"
+        "native_cast_rejected",
+        "scan_preconditions_rejected",
+        "scan_deferred",
+        "queue_execution_blocked",
+        "queue_prerequisites_blocked"
     }};
 
     inline void RecordDiagnostic(Diagnostic kind) noexcept
     {
         DiagnosticCounts[static_cast<std::size_t>(kind)].fetch_add(1, std::memory_order_relaxed);
+    }
+
+    // At most one ordinary-action key sample per 10 seconds process-wide.
+    // The caller logs only the action key, not a bot/player identity.
+    inline std::atomic<std::uint64_t> NextQueueSample{0};
+
+    inline bool TakeQueueSample(std::uint64_t now) noexcept
+    {
+        auto next = NextQueueSample.load(std::memory_order_relaxed);
+        return now >= next && NextQueueSample.compare_exchange_strong(
+            next, now + 10000, std::memory_order_relaxed);
     }
 
     // World thread only. Independent interval snapshots, not a synchronized
