@@ -106,6 +106,71 @@ namespace DynamicPassByBuff
         return false;
     }
 
+    // Sanctuary's primary dummy aura (20911) invokes the native paladin
+    // script, which casts the hidden strength/stamina aura (67480).
+    // Validate the loaded binding and companion shape; do not simulate
+    // the application or add a triggered cast here. Unexpected custom
+    // links/scripts or an ambiguous overlap deny this optional buff.
+    inline SpellInfo const* ReadSanctuaryCompanion(SpellInfo const& candidate)
+    {
+        if (candidate.Id != 20911)
+            return nullptr;
+        auto const bounds = sObjectMgr->GetSpellScriptsBounds(candidate.Id);
+        auto script = bounds.first;
+        if (script == bounds.second ||
+            sObjectMgr->GetScriptName(script->second) != "spell_pal_blessing_of_sanctuary" ||
+            ++script != bounds.second)
+            return nullptr;
+        auto const id = static_cast<int32>(candidate.Id);
+        for (int32 offset : {int32(SPELL_LINK_CAST), int32(SPELL_LINK_HIT), int32(SPELL_LINK_AURA)})
+            if (sSpellMgr->GetSpellLinked(id + offset) ||
+                sSpellMgr->GetSpellLinked(-id + offset))
+                return nullptr;
+
+        auto const* companion = sSpellMgr->GetSpellInfo(67480);
+        if (!companion || !companion->IsPositive() || companion->IsSingleTarget() ||
+            HasNativeBuffScriptsOrLinks(*companion))
+            return nullptr;
+        bool strength = false;
+        bool stamina = false;
+        for (auto const& effect : companion->GetEffects())
+        {
+            if (!effect.IsEffect())
+                continue;
+            if (effect.Effect != SPELL_EFFECT_APPLY_AURA ||
+                effect.ApplyAuraName != SPELL_AURA_MOD_TOTAL_STAT_PERCENTAGE ||
+                !companion->IsPositiveEffect(effect.EffectIndex) ||
+                effect.TargetA.GetTarget() != TARGET_UNIT_TARGET_ALLY ||
+                static_cast<unsigned>(effect.TargetB.GetTarget()) != 0 ||
+                effect.IsTargetingArea() || effect.ChainTarget > 1 ||
+                effect.TriggerSpell || effect.Amplitude)
+                return nullptr;
+            if (effect.MiscValue == 0 && !strength)
+                strength = true;
+            else if (effect.MiscValue == 2 && !stamina)
+                stamina = true;
+            else
+                return nullptr;
+        }
+        return strength && stamina ? companion : nullptr;
+    }
+
+    // Use the same native exclusivity rules for both the primary buff
+    // and its known companion. Unknown overlaps are handled separately.
+    inline bool NativeBuffExclusive(SpellInfo const& candidate, SpellInfo const* existing,
+                                    bool sameCaster)
+    {
+        auto const stack = sSpellMgr->CheckSpellGroupStackRules(&candidate, existing);
+        return candidate.IsAuraExclusiveBySpecificWith(existing) ||
+            existing->IsAuraExclusiveBySpecificWith(&candidate) ||
+            (sameCaster && (candidate.IsAuraExclusiveBySpecificPerCasterWith(existing) ||
+                existing->IsAuraExclusiveBySpecificPerCasterWith(&candidate))) ||
+            stack == SPELL_GROUP_STACK_RULE_EXCLUSIVE ||
+            stack == SPELL_GROUP_STACK_RULE_EXCLUSIVE_HIGHEST ||
+            stack == SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT ||
+            (stack == SPELL_GROUP_STACK_RULE_EXCLUSIVE_FROM_SAME_CASTER && sameCaster);
+    }
+
     // Candidate effects are optional positive evidence from a future proven
     // native amount evaluator. Default empty => never guess a same-family
     // upgrade based on base points. The caller must establish the exact
@@ -128,6 +193,13 @@ namespace DynamicPassByBuff
                 return AuraAssessment::Unknown;
         if (candidate.IsSingleTarget())
             return AuraAssessment::Unknown;
+        SpellInfo const* companion = nullptr;
+        if (family == Family::Sanctuary)
+        {
+            companion = ReadSanctuaryCompanion(candidate);
+            if (!companion)
+                return AuraAssessment::Unknown;
+        }
         AuraAssessment result = AuraAssessment::MissingAndNonConflicting;
         unsigned sameFamilyCount = 0;
         for (auto const& item : target.GetAppliedAuras())
@@ -139,6 +211,15 @@ namespace DynamicPassByBuff
             SpellInfo const* existing = aura->GetSpellInfo();
             Family const other = FamilyOf(existing->Id);
             bool const sameCaster = aura->GetCasterGUID() == bot.GetGUID();
+
+            // An orphan companion is not evidence that a second Sanctuary
+            // is safe. Kings/companion overlaps require native stack proof.
+            if ((companion || family == Family::Kings) && existing->Id == 67480)
+                return AuraAssessment::Conflict;
+            if (companion && (other == Family::Kings ||
+                NativeBuffExclusive(*companion, existing, sameCaster) ||
+                OverlapsUnknownEffect(*companion, *app)))
+                return AuraAssessment::Conflict;
 
             if (other == family || candidate.IsRankOf(existing))
             {
@@ -153,16 +234,8 @@ namespace DynamicPassByBuff
                 continue;
             }
 
-            bool const exclusive = candidate.IsAuraExclusiveBySpecificWith(existing) ||
-                existing->IsAuraExclusiveBySpecificWith(&candidate) ||
-                (sameCaster && (candidate.IsAuraExclusiveBySpecificPerCasterWith(existing) ||
-                    existing->IsAuraExclusiveBySpecificPerCasterWith(&candidate)));
-            auto const stack = sSpellMgr->CheckSpellGroupStackRules(&candidate, existing);
-            if (exclusive || (IsBlessing(family) && IsBlessing(other) && sameCaster) ||
-                stack == SPELL_GROUP_STACK_RULE_EXCLUSIVE ||
-                stack == SPELL_GROUP_STACK_RULE_EXCLUSIVE_HIGHEST ||
-                stack == SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT ||
-                (stack == SPELL_GROUP_STACK_RULE_EXCLUSIVE_FROM_SAME_CASTER && sameCaster))
+            if (NativeBuffExclusive(candidate, existing, sameCaster) ||
+                (IsBlessing(family) && IsBlessing(other) && sameCaster))
                 return AuraAssessment::Conflict;
             if (other == Family::None && OverlapsUnknownEffect(candidate, *app))
                 result = CombineAuraAssessment(result, AuraAssessment::Unknown);
