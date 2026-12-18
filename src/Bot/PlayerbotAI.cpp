@@ -1685,6 +1685,9 @@ void PlayerbotAI::DoNextAction(bool min)
     };
     bool const requestBefore = DynamicPassByBuff::RequestedAtStartup() &&
         DynamicPassByBuff::ScopedPlayerUpdate::Owns(bot);
+    bool const diagnosticCaster = DynamicPassByBuff::RequestedAtStartup() &&
+        bot->GetSession() && bot->GetSession()->IsHeadless() &&
+        DynamicPassByBuff::ReadCasterClass(*bot) != DynamicPassByBuff::Caster::Other;
     auto const routeBefore = requestBefore ? readRoute() : DynamicPassByBuff::RouteFacts{};
     Map const* const ordinaryMap = bot->FindMap();
 #endif
@@ -1692,6 +1695,17 @@ void PlayerbotAI::DoNextAction(bool min)
 #if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
     bool const idleFallback = ordinaryEngine == engines[BOT_STATE_NON_COMBAT] &&
         currentEngine == ordinaryEngine && ordinaryEngine->PassByIdleFallbackReady();
+    if (diagnosticCaster)
+    {
+        using namespace DynamicPassByBuff;
+        RecordDiagnostic(Diagnostic::CasterTick);
+        if (!requestBefore)
+            RecordDiagnostic(Diagnostic::OutsideOwnerUpdate);
+        else if (minimal || min)
+            RecordDiagnostic(Diagnostic::MinimalActivity);
+        else if (!idleFallback)
+            RecordDiagnostic(Diagnostic::OrdinaryBusy);
+    }
 #endif
 
     if (minimal)
@@ -1773,7 +1787,25 @@ void PlayerbotAI::DoNextAction(bool min)
                            travel->getStatus() == TRAVEL_STATUS_EXPIRED);
             return facts;
         };
-        if (CanSchedule(readIdle()) && ReadCasterClass(*bot) != Caster::Other)
+        auto const idleFacts = readIdle();
+        if (diagnosticCaster && !minimal && !min)
+        {
+            if (!idleFacts.configReadSafe)
+                RecordDiagnostic(Diagnostic::IPUnavailable);
+            else if (!idleFacts.verifiedAutonomous)
+                RecordDiagnostic(Diagnostic::NotAutonomous);
+            else if (!idleFacts.nonCombatEngine)
+                RecordDiagnostic(Diagnostic::CombatOrEngine);
+            else if (!idleFacts.noPendingPriorityWork)
+                RecordDiagnostic(Diagnostic::PendingPriority);
+            else if (!idleFacts.safeRoute)
+                RecordDiagnostic(Diagnostic::UnsafeRoute);
+            else if (!CanSchedule(idleFacts))
+                RecordDiagnostic(Diagnostic::OtherIdleReject);
+            else
+                RecordDiagnostic(Diagnostic::Scheduled);
+        }
+        if (CanSchedule(idleFacts) && ReadCasterClass(*bot) != Caster::Other)
         {
             if (!passByRuntime_)
                 passByRuntime_ = std::make_unique<NativeRuntimeState>();
