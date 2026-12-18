@@ -58,6 +58,9 @@ public:
     void Add(ActionExecutionListener* listener) { listeners.push_back(listener); }
 
     void Remove(ActionExecutionListener* listener) { listeners.remove(listener); }
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    bool Empty() const { return listeners.empty(); }
+#endif
 
 private:
     std::list<ActionExecutionListener*> listeners;
