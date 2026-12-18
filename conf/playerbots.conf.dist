@@ -85,10 +85,11 @@ Playerbots.Enabled = 1
 # Enable randombot system
 Playerbots.RandomBotAutologin = 1
 
-# Dynamic pass-by buffs (Vanilla; development preview).
-# Default OFF. Restart-only request; activation also requires the compatible
-# native receipt, Individual Progression bridge and runtime integration.
-# This source increment does not enable any live buffing behaviour.
+# Dynamic pass-by buffs (Vanilla, levels 1-60).
+# Default OFF. Restart-only request. Requires the compatible Core receipt,
+# static Individual Progression and Playerbots, and build option
+# COSMIC_DYNAMIC_PASS_BY_BUFF_BUILD=ON. Ordinary gameplay is unchanged
+# when the request is OFF. See docs/dynamic-pass-by-buffing/README.md.
 Playerbots.DynamicPassByBuffing.Enabled = 0
 
 # Randombot count
