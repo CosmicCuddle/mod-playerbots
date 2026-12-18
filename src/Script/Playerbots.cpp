@@ -605,8 +605,7 @@ public:
     {
         // All before-config hooks have completed. Pinned IP loads these
         // fields in its before hook; its after hook does not modify them.
-        DynamicPassByBuff::PassByIPConfig.Publish(sIndividualProgression->enabled,
-            sIndividualProgression->progressionLimit);
+        DynamicPassByBuff::PublishNativeIPConfig();
     }
 #endif
 
