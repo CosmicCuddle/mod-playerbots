@@ -23,3 +23,24 @@ if(COSMIC_DYNAMIC_PASS_BY_BUFF_BUILD)
   # Runtime verified switch deliberately not set. Source and gameplay
   # readiness, including native lifecycle and all ten families, remain open.
 endif()
+
+# Disposable validation branch only. Do not merge this block into stable.
+# Ordinary builds still leave every runtime gate unset. Test execution also
+# requires an explicit startup request in a disposable realm.
+option(COSMIC_DYNAMIC_PASS_BY_BUFF_TEST_RUNTIME "Compile guarded runtime in disposable candidate" OFF)
+option(COSMIC_DYNAMIC_PASS_BY_BUFF_TEST_UPGRADES "Compile strict upgrade preview for disposable testing" OFF)
+option(COSMIC_DYNAMIC_PASS_BY_BUFF_TEST_THORNS "Compile approved restricted Thorns context for disposable testing" OFF)
+if(COSMIC_DYNAMIC_PASS_BY_BUFF_TEST_RUNTIME)
+  if(NOT COSMIC_DYNAMIC_PASS_BY_BUFF_BUILD)
+    message(FATAL_ERROR "Disposable runtime test requires the static IP bridge build option")
+  endif()
+  target_compile_definitions(modules PRIVATE COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_VERIFIED=1)
+  if(COSMIC_DYNAMIC_PASS_BY_BUFF_TEST_UPGRADES)
+    target_compile_definitions(modules PRIVATE COSMIC_DYNAMIC_PASS_BY_BUFF_UPGRADE_VERIFIED=1)
+  endif()
+  if(COSMIC_DYNAMIC_PASS_BY_BUFF_TEST_THORNS)
+    target_compile_definitions(modules PRIVATE COSMIC_DYNAMIC_PASS_BY_BUFF_THORNS_CONTEXT_VERIFIED=1)
+  endif()
+elseif(COSMIC_DYNAMIC_PASS_BY_BUFF_TEST_UPGRADES OR COSMIC_DYNAMIC_PASS_BY_BUFF_TEST_THORNS)
+  message(FATAL_ERROR "Upgrade/Thorns test requires disposable runtime compilation")
+endif()
