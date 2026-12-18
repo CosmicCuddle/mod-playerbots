@@ -50,7 +50,10 @@ namespace DynamicPassByBuff
     {
         if (!CanSchedule(readIdle()) || !ScopedPlayerUpdate::Owns(bot) ||
             !Present(bot) || bot->HasPendingTeleport() || !bot->FindMap()->IsWorldMap())
+        {
+            RecordDiagnostic(Diagnostic::ScanPreconditionsRejected);
             return false;
+        }
         Caster const caster = ReadCasterClass(*bot);
         if (caster == Caster::Other)
             return false;
@@ -58,7 +61,10 @@ namespace DynamicPassByBuff
         using Shared = Coordinator<SpellCastRetirementReceipt>;
         auto const now = Shared::Now();
         if (!state.encounters.BeginScan(now, bot->GetGUID().GetRawValue()))
+        {
+            RecordDiagnostic(Diagnostic::ScanDeferred);
             return false;
+        }
         Map const* map = bot->FindMap();
         // World maps have a stable map/instance key for the current process.
         // A new map key does not establish departure on its first scan.
