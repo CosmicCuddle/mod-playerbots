@@ -7,6 +7,8 @@
 #include "Engine.h"
 #if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
 #include "DynamicPassByBuffScheduling.h"
+#include "DynamicPassByBuffDiagnostics.h"
+#include <chrono>
 #endif
 #include "Action.h"
 #include "Event.h"
@@ -189,11 +191,15 @@ bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
     PushDefaultActions();
 
 #if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
-    // Decide against the actual highest-priority queued ordinary work before
-    // popping anything. One synchronous opportunity only. If no native
-    // dispatch is reached, execute the ordinary queue exactly as before.
-    if (attempt && !minimal && PassByRoutineSlotReady() && (*attempt)())
-        return true; // do not touch the queue or run a second action after dispatch
+    // Reconsider at the actual queue boundary after the engine itself
+    // removes unusable/blocked actions. Never discard ordinary work for
+    // buffing, or offer after attempting execution/queuing prerequisites.
+    DynamicPassByBuff::RoutineArbitration passByArbitration;
+    auto offerPassBy = [&]()
+    {
+        return attempt && !minimal && passByArbitration.CanConsider() &&
+            passByArbitration.TakeOffer(PassByRoutineSlotReady()) && (*attempt)();
+    };
 #endif
 
     uint32 iterations = 0;
@@ -201,6 +207,10 @@ bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
 
     while (++iterations <= iterationsPerTick)
     {
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+        if (offerPassBy())
+            return true; // leave the ordinary basket in the queue
+#endif
         basket = queue.Peek();
         if (!basket)
             break;
@@ -251,11 +261,39 @@ bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
 
                     if (MultiplyAndPush(actionNode->getPrerequisites(), relevance + 0.002f, false, event, "prereq"))
                     {
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+                        if (attempt && !passByArbitration.prerequisitesQueued && !passByArbitration.offered)
+                            DynamicPassByBuff::RecordDiagnostic(DynamicPassByBuff::Diagnostic::QueuePrerequisitesBlocked);
+                        passByArbitration.prerequisitesQueued = true;
+#endif
                         PushAgain(actionNode, relevance + 0.001f, event);
                         continue;
                     }
                 }
 
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+                if (attempt && !passByArbitration.offered && !passByArbitration.ordinaryStarted)
+                {
+                    using namespace DynamicPassByBuff;
+                    RecordDiagnostic(Diagnostic::QueueExecutionBlocked);
+                    auto const now = static_cast<std::uint64_t>(
+                        std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch()).count());
+                    if (TakeQueueSample(now))
+                    {
+                        // ActionNode name is the registered action key.
+                        // Omit qualifiers, bound length, never log actor/target.
+                        std::string key = actionNode->getName();
+                        key.resize(std::min<std::size_t>(key.size(), 64));
+                        auto const qualifier = key.find(':');
+                        if (qualifier != std::string::npos)
+                            key.resize(qualifier);
+                        LOG_INFO("server.loading", "DynamicPassByBuff ordinary action sample: {} relevance={} continuation={}",
+                            key, relevance, skipPrerequisites);
+                    }
+                }
+                passByArbitration.ordinaryStarted = true;
+#endif
                 PerfMonitorOperation* pmo = sPerfMonitor.start(PERF_MON_ACTION, action->getName(), &aiObjectContext->performanceStack);
                 actionExecuted = ListenAndExecute(action, event);
                 if (pmo)
@@ -299,6 +337,12 @@ bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
         LogAction("no actions executed");
 
     queue.RemoveExpired();
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    // An empty queue, including an initially empty one, is a valid slot.
+    // Never override unprocessed work when the iteration budget ran out.
+    if (!actionExecuted && queue.Size() == 0 && offerPassBy())
+        return true;
+#endif
 
     return actionExecuted;
 }
