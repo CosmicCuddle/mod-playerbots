@@ -68,7 +68,7 @@ namespace DynamicPassByBuff
         if (!facts.preservesRouteAndState || info->PowerType != POWER_MANA ||
             info->HasAttribute(SPELL_ATTR1_USE_ALL_MANA) ||
             bot->GetGlobalCooldownMgr().HasGlobalCooldown(info) ||
-            !bot->IsValidAssistTarget(target, info) ||
+            !bot->_IsValidAssistTarget(target, info) ||
             target->IsImmunedToSpell(info))
             return facts;
 
