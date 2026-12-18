@@ -9,6 +9,7 @@
 #include "DynamicPassByBuffNativeFacts.h"
 #include "SpellAuras.h"
 #include "SpellAuraEffects.h"
+#include "DynamicPassByBuffNativeAmounts.h"
 
 namespace DynamicPassByBuff
 {
@@ -39,7 +40,7 @@ namespace DynamicPassByBuff
         return hasAura;
     }
 
-    inline EffectSet ReadAppliedEffects(AuraApplication const& application)
+    inline EffectSet ReadAppliedEffects(AuraApplication& application)
     {
         EffectSet set;
         Aura const* aura = application.GetBase();
@@ -51,7 +52,7 @@ namespace DynamicPassByBuff
             if (!(mask & (1u << i)))
                 continue;
             AuraEffect const* effect = aura->GetEffect(i);
-            if (!effect || set.count == set.values.size())
+            if (!application.IsActive(i) || !effect || set.count == set.values.size())
                 return {};
             std::int64_t benefit = effect->GetAmount();
             // Only scalar, positive benefit effects with understood semantics.
@@ -118,10 +119,20 @@ namespace DynamicPassByBuff
         if (family == Family::None || !IsNativeSingleTargetBuff(candidate) ||
             target.GetAppliedAuras().size() > MaxNativeAuraApplications)
             return AuraAssessment::Unknown;
+        // Owned but unapplied auras can participate in native stacking.
+        // Do not authorize a cast if that hidden state is not accounted for.
+        if (target.GetOwnedAuras().size() > MaxNativeAuraApplications)
+            return AuraAssessment::Unknown;
+        for (auto const& item : target.GetOwnedAuras())
+            if (!item.second || !item.second->GetApplicationOfTarget(target.GetGUID()))
+                return AuraAssessment::Unknown;
+        if (candidate.IsSingleTarget())
+            return AuraAssessment::Unknown;
         AuraAssessment result = AuraAssessment::MissingAndNonConflicting;
+        unsigned sameFamilyCount = 0;
         for (auto const& item : target.GetAppliedAuras())
         {
-            AuraApplication const* app = item.second;
+            AuraApplication* app = item.second;
             if (!app || !app->GetBase() || !app->GetBase()->GetSpellInfo())
                 return AuraAssessment::Unknown;
             Aura const* aura = app->GetBase();
@@ -131,11 +142,14 @@ namespace DynamicPassByBuff
 
             if (other == family || candidate.IsRankOf(existing))
             {
-                // Even a same ID may have a stronger talented amount.
-                // No predicted proof: protect the existing aura.
+                // Multiple existing applications or a non-equivalent rank
+                // chain require stronger native replacement evidence.
+                if (++sameFamilyCount > 1)
+                    return AuraAssessment::Unknown;
                 result = CombineAuraAssessment(result, CompareSameFamily(predicted,
                     ReadAppliedEffects(*app), candidate.GetDuration(), aura->GetDuration(),
-                    replacementProven && other == family));
+                    replacementProven && other == family &&
+                        ProvenSimpleReplacement(bot, target, candidate, *aura)));
                 continue;
             }
 
