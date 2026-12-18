@@ -16,7 +16,7 @@ namespace DynamicPassByBuff
 {
     // Only an explicitly reviewed policy may enable unsolicited reactive
     // damage. Current context does not predict future combat or CC choices.
-    inline bool ReadThornsContext(Player const* bot, Player const* target)
+    inline bool ReadThornsContext(Player* bot, Player* target)
     {
 #if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_THORNS_CONTEXT_VERIFIED) && COSMIC_DYNAMIC_PASS_BY_BUFF_THORNS_CONTEXT_VERIFIED == 1
         if (!Present(bot) || !Present(target) || bot->FindMap() != target->FindMap())
@@ -48,7 +48,7 @@ namespace DynamicPassByBuff
                            ReadIdle readIdle)
     {
         if (!CanSchedule(readIdle()) || !ScopedPlayerUpdate::Owns(bot) ||
-            !Present(bot) || bot->HasDelayedTeleport() || !bot->FindMap()->IsWorldMap())
+            !Present(bot) || bot->HasPendingTeleport() || !bot->FindMap()->IsWorldMap())
             return;
         Caster const caster = ReadCasterClass(*bot);
         if (caster == Caster::Other)
@@ -73,7 +73,7 @@ namespace DynamicPassByBuff
             if (!nearby.key || !CanSchedule(readIdle()))
                 break;
             Player* target = visitor.Resolve(nearby.key);
-            if (!Present(target) || target->HasDelayedTeleport() ||
+            if (!Present(target) || target->HasPendingTeleport() ||
                 target->FindMap() != map || bot->FindMap() != map ||
                 target->GetGUID().GetRawValue() != nearby.key ||
                 bot->GetExactDistSq(*target) > DetectionRadius * DetectionRadius)
