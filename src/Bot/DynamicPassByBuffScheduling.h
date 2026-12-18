@@ -36,6 +36,30 @@ namespace DynamicPassByBuff
         return false;
     }
 
+    // A high relevance is not evidence of real work for this one
+    // audited maintenance check. Default to preserving the action unless
+    // every fact is proven by the owning engine. Never generalize to
+    // other actions that return false.
+    struct BGStrategyNoOpFacts
+    {
+        bool activeArbitration = false;
+        bool exactAction = false;
+        bool outsideBattleground = false;
+        bool noBattlegroundQueue = false;
+        bool noBattlegroundStrategy = false;
+        bool noContinuation = false;
+        bool noListeners = false;
+        bool noDependencies = false;
+        bool noDebug = false;
+    };
+
+    constexpr bool CanDiscardBGStrategyCheck(BGStrategyNoOpFacts const& f)
+    {
+        return f.activeArbitration && f.exactAction && f.outsideBattleground &&
+            f.noBattlegroundQueue && f.noBattlegroundStrategy &&
+            f.noContinuation && f.noListeners && f.noDependencies && f.noDebug;
+    }
+
     // Permit one offer per tick, after the normal queue has discarded
     // unusable work, never after any ordinary execution attempt or after
     // initiating a prerequisite chain. A failed Execute can have effects.
