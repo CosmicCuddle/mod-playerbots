@@ -14,6 +14,27 @@
 
 namespace DynamicPassByBuff
 {
+    // Only an explicitly reviewed policy may enable unsolicited reactive
+    // damage. Current context does not predict future combat or CC choices.
+    inline bool ReadThornsContext(Player const* bot, Player const* target)
+    {
+#if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_THORNS_CONTEXT_VERIFIED) && COSMIC_DYNAMIC_PASS_BY_BUFF_THORNS_CONTEXT_VERIFIED == 1
+        if (!Present(bot) || !Present(target) || bot->FindMap() != target->FindMap())
+            return false;
+        return SafeReactiveContext({true,
+            !bot->IsInCombat() && !target->IsInCombat(),
+            !bot->IsPvP() && !target->IsPvP() && !bot->IsFFAPvP() && !target->IsFFAPvP(),
+            !bot->duel && !target->duel, !target->GetGroup(),
+            !target->GetTarget() && !target->IsNonMeleeSpellCast(true, false, false, false, false) &&
+                !target->GetCurrentSpell(CURRENT_MELEE_SPELL),
+            !target->GetPet() && !target->GetCharm() && !target->GetGuardianPet()});
+#else
+        (void)bot;
+        (void)target;
+        return false;
+#endif
+    }
+
     struct NativeRuntimeState
     {
         NearbyEncounterState<> encounters;
@@ -88,7 +109,7 @@ namespace DynamicPassByBuff
                 auto const idle = readIdle();
                 if (!CanSchedule(idle) ||
                     !SameLoginProof(originalLogin, ReadLoginProof(bot, target)) ||
-                    !Priority(caster, rank.family, ReadRecipient(target, false)))
+                    !Priority(caster, rank.family, ReadRecipient(target, ReadThornsContext(bot, target))))
                     return CandidateFacts{};
                 return ReadNativeCandidate(bot, target, rank,
                     ReadVanillaProgression(bot, target, idle.owningMap && idle.configReadSafe),
@@ -99,7 +120,7 @@ namespace DynamicPassByBuff
             // global coordinator for scans with no possible candidate.
             auto encounter = readEncounter();
             encounter.encounterAttemptAvailable = state.encounters.ledger.CanAttempt(nearby.key, now);
-            auto const role = ReadRecipient(target, false); // no Thorns context proof yet
+            auto const role = ReadRecipient(target, ReadThornsContext(bot, target)); // reactive context is rechecked before dispatch
             if (!Choose(encounter, caster, role, evaluate))
                 continue;
 
@@ -109,7 +130,7 @@ namespace DynamicPassByBuff
                 auto const idle = readIdle();
                 auto const* rank = FindVanillaRank(spell);
                 if (!rank || !CanSchedule(idle) ||
-                    !Priority(caster, rank->family, ReadRecipient(target, false)))
+                    !Priority(caster, rank->family, ReadRecipient(target, ReadThornsContext(bot, target))))
                     return NativeOutcome::NotStarted;
                 NativeCastProof proof;
                 proof.pair = readProof();
