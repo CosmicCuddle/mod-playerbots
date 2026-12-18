@@ -15,6 +15,19 @@ struct FakeReceipt
 
 int main()
 {
+    // Priming does not open a scan or change the ledger. A rare slot
+    // can scan immediately once the pre-existing stagger has elapsed.
+    NearbyEncounterState<4> primed;
+    assert(!primed.Prime(1000,0));
+    assert(primed.Prime(1000,4999));
+    assert(!primed.Prime(999,4999));
+    assert(!primed.Prime(6000,5000));
+    assert(primed.Prime(2000,4999)); // never reset firstSeenAt
+    assert(!primed.BeginScan(5998,4999));
+    assert(primed.BeginScan(5999,4999));
+    assert(!primed.BeginScan(10998,4999)); // scan interval retained
+    assert(primed.BeginScan(10999,4999));
+
     NearbyEncounterState<4> bot;
     NearbySnapshot<4> initial;
     initial.complete = true;
