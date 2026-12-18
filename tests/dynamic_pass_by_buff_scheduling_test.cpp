@@ -45,6 +45,33 @@ constexpr bool TestRoutineArbitration()
     return d.TakeOffer(true); // ordinary engine discarded unusable work
 }
 static_assert(TestRoutineArbitration());
+constexpr BGStrategyNoOpFacts safeBGNoOp{true,true,true,true,true,true,true,true,true};
+static_assert(CanDiscardBGStrategyCheck(safeBGNoOp));
+static_assert(!CanDiscardBGStrategyCheck({}));
+constexpr bool TestBGNoOpGuards()
+{
+    auto f = safeBGNoOp;
+    f.activeArbitration = false;
+    if (CanDiscardBGStrategyCheck(f)) return false;
+    f = safeBGNoOp; f.exactAction = false;
+    if (CanDiscardBGStrategyCheck(f)) return false;
+    f = safeBGNoOp; f.outsideBattleground = false;
+    if (CanDiscardBGStrategyCheck(f)) return false;
+    f = safeBGNoOp; f.noBattlegroundQueue = false;
+    if (CanDiscardBGStrategyCheck(f)) return false;
+    f = safeBGNoOp; f.noBattlegroundStrategy = false;
+    if (CanDiscardBGStrategyCheck(f)) return false;
+    f = safeBGNoOp; f.noContinuation = false;
+    if (CanDiscardBGStrategyCheck(f)) return false;
+    f = safeBGNoOp; f.noListeners = false;
+    if (CanDiscardBGStrategyCheck(f)) return false;
+    f = safeBGNoOp; f.noDependencies = false;
+    if (CanDiscardBGStrategyCheck(f)) return false;
+    f = safeBGNoOp; f.noDebug = false;
+    return !CanDiscardBGStrategyCheck(f);
+}
+static_assert(TestBGNoOpGuards());
+
 int main()
 {
     auto f = idle;
