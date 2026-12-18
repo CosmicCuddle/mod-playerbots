@@ -14,6 +14,9 @@
 #include "Strategy.h"
 #include "Trigger.h"
 #include <map>
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+#include <functional>
+#endif
 
 class Action;
 class ActionNode;
@@ -82,7 +85,7 @@ public:
 
     virtual bool DoNextAction(Unit*, uint32 depth = 0, bool minimal = false);
 #if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
-    bool PassByIdleFallbackReady() const { return passByIdleFallbackReady_; }
+    bool DoNextActionWithPassBy(bool minimal, std::function<bool()> const& attempt);
 #endif
     ActionResult ExecuteAction(std::string const name, Event event = Event(), std::string const qualifier = "");
 
@@ -99,6 +102,9 @@ public:
 private:
     std::string const ResolveStrategyName(std::string const name);
     void PushDefaultActions();
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    bool DoNextActionImpl(bool minimal, std::function<bool()> const* attempt);
+#endif
     ActionNode* CreateActionNode(std::string const name);
 
     void LogValues();
@@ -116,9 +122,6 @@ protected:
     virtual bool ListenAndExecute(Action* action, Event event);
 
     Queue queue;
-#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
-    bool passByIdleFallbackReady_ = false;
-#endif
     std::vector<TriggerNode*> triggers;
     std::vector<Multiplier*> multipliers;
     AiObjectContext* aiObjectContext;
