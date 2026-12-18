@@ -5,6 +5,11 @@
  */
 
 #include "PlayerbotAI.h"
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+#include "DynamicPassByBuffNativeRuntime.h"
+#include "DynamicPassByBuffRoute.h"
+#include "TravelMgr.h"
+#endif
 #include "AiFactory.h"
 #include "BudgetValues.h"
 #include "ChannelMgr.h"
@@ -1656,7 +1661,152 @@ void PlayerbotAI::DoNextAction(bool min)
 
     bool minimal = !this->AllowActivity();
 
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    using namespace DynamicPassByBuff;
+    Engine* const ordinaryEngine = currentEngine;
+    auto readRoute = [&]()
+    {
+        DynamicPassByBuff::RouteFacts route;
+        if (!DynamicPassByBuff::Present(bot) || bot->IsMounted() || bot->IsInFlight() ||
+            bot->Unit::IsFalling() || bot->GetTransport() || bot->GetVehicle() ||
+            bot->HasUnitState(UNIT_STATE_LOST_CONTROL) || !bot->GetMotionMaster())
+            return route;
+        auto* motion = bot->GetMotionMaster();
+        auto const type = motion->GetCurrentMovementGeneratorType();
+        using DynamicPassByBuff::RouteKind;
+        route.kind = type == IDLE_MOTION_TYPE ? RouteKind::Idle :
+            type == POINT_MOTION_TYPE ? RouteKind::Point : RouteKind::Unknown;
+        route.moving = bot->isMoving();
+        route.flags = bot->GetUnitMovementFlags();
+        route.hasDestination = motion->GetDestination(route.x, route.y, route.z);
+        route.safeState = route.kind != RouteKind::Unknown;
+        return route;
+    };
+    bool const diagnosticCaster = RequestedAtStartup() &&
+        bot->GetSession() && bot->GetSession()->IsHeadless() &&
+        ReadCasterClass(*bot) != Caster::Other;
+    bool const requestBefore = diagnosticCaster && ScopedPlayerUpdate::Owns(bot);
+    bool slotReached = false;
+    bool dispatched = false;
+
+    // Synchronous callback, invoked by the ordinary engine only after its
+    // trigger/default queue is populated and its highest work is routine.
+    auto tryPassBy = [&]() -> bool
+    {
+        slotReached = true;
+        if (!Present(bot))
+        {
+            RecordDiagnostic(Diagnostic::OtherIdleReject);
+            return false;
+        }
+
+        Map const* const originalMap = bot->FindMap();
+        auto const routeBefore = readRoute();
+        auto* const originalTravel = aiObjectContext->GetValue<TravelTarget*>("travel target")->Get();
+        auto const originalStatus = originalTravel ? originalTravel->getStatus() : MAX_TRAVEL_STATUS;
+
+        auto readIdle = [&]()
+        {
+            IdleTickFacts facts;
+            facts.requested = RequestedAtStartup();
+            facts.compatibleBuild = true;
+            facts.owningMap = ScopedPlayerUpdate::Owns(bot);
+            facts.configReadSafe = PassByIPConfig.ReadCap() >= 0;
+            if (!facts.requested || !facts.owningMap || !Present(bot))
+                return facts;
+            facts.verifiedAutonomous = !master && !bot->GetGroup() &&
+                bot->GetSession()->IsHeadless() &&
+                PlayerbotIdentityGeneration::Instance().CurrentPassByRandomBotLogin(bot->GetGUID()) != 0;
+            facts.nonCombatEngine = currentEngine == ordinaryEngine &&
+                currentEngine == engines[BOT_STATE_NON_COMBAT] && !bot->IsInCombat();
+            facts.fullActivity = !minimal && !min;
+            facts.ordinaryActionExecuted = false; // before any ordinary action is popped
+            facts.noPendingPriorityWork = facts.nonCombatEngine &&
+                ordinaryEngine->PassByRoutineSlotReady() &&
+                (!reactionEngine || !reactionEngine->IsReacting()) &&
+                !spellInterruptRequested && chatCommands.empty() && chatReplies.empty();
+            if (!facts.verifiedAutonomous || !facts.nonCombatEngine ||
+                !facts.fullActivity || !facts.noPendingPriorityWork)
+                return facts;
+
+            // Never replace a destination, start/stop movement or alter a
+            // travel target. A normal existing travel commitment may yield
+            // one tick; preparation, work, forced travel and unknown
+            // movement are not safe opportunities.
+            auto* travel = aiObjectContext->GetValue<TravelTarget*>("travel target")->Get();
+            facts.safeRoute = bot->FindMap() == originalMap &&
+                SameSafeRoute(routeBefore, readRoute()) &&
+                travel && travel == originalTravel && !travel->isForced() &&
+                travel->getStatus() == originalStatus &&
+                (originalStatus == TRAVEL_STATUS_NONE ||
+                 originalStatus == TRAVEL_STATUS_EXPIRED ||
+                 originalStatus == TRAVEL_STATUS_TRAVEL);
+            return facts;
+        };
+
+        auto const facts = readIdle();
+        if (!facts.configReadSafe)
+            RecordDiagnostic(Diagnostic::IPUnavailable);
+        else if (!facts.verifiedAutonomous)
+            RecordDiagnostic(Diagnostic::NotAutonomous);
+        else if (!facts.nonCombatEngine)
+            RecordDiagnostic(Diagnostic::CombatOrEngine);
+        else if (!facts.noPendingPriorityWork)
+            RecordDiagnostic(Diagnostic::PendingPriority);
+        else if (!facts.safeRoute)
+            RecordDiagnostic(Diagnostic::UnsafeRoute);
+        else if (!CanSchedule(facts))
+            RecordDiagnostic(Diagnostic::OtherIdleReject);
+        else
+        {
+            RecordDiagnostic(Diagnostic::Scheduled);
+            if (!passByRuntime_)
+                passByRuntime_ = std::make_unique<NativeRuntimeState>();
+            dispatched = RunNativeIdleTick(bot, *passByRuntime_, readIdle);
+        }
+        return dispatched;
+    };
+
+    if (diagnosticCaster)
+    {
+        RecordDiagnostic(Diagnostic::CasterTick);
+        if (!requestBefore)
+            RecordDiagnostic(Diagnostic::OutsideOwnerUpdate);
+        else if (minimal || min)
+            RecordDiagnostic(Diagnostic::MinimalActivity);
+    }
+
+    if (requestBefore && !minimal && !min &&
+        ordinaryEngine == engines[BOT_STATE_NON_COMBAT])
+    {
+        // Initialize only qualifying autonomous caster state before the
+        // queue slot. No scanning or cast before scheduler authorization.
+        if (!passByRuntime_ && Present(bot) && bot->FindMap()->IsWorldMap() &&
+            PassByIPConfig.ReadCap() >= 0 && !bot->IsInCombat() &&
+            !master && !bot->GetGroup() &&
+            PlayerbotIdentityGeneration::Instance().CurrentPassByRandomBotLogin(bot->GetGUID()) != 0)
+        {
+            passByRuntime_ = std::make_unique<NativeRuntimeState>();
+            passByRuntime_->encounters.Prime(
+                Coordinator<SpellCastRetirementReceipt>::Now(), bot->GetGUID().GetRawValue());
+        }
+        ordinaryEngine->DoNextActionWithPassBy(false, tryPassBy);
+        if (!slotReached)
+            RecordDiagnostic(Diagnostic::OrdinaryBusy);
+        // Native dispatch can invalidate borrowed pointers or change world
+        // state. Do not run ordinary post-action work in that same tick.
+        if (dispatched)
+            return;
+    }
+    else
+    {
+        if (requestBefore && !minimal && !min)
+            RecordDiagnostic(Diagnostic::CombatOrEngine);
+        currentEngine->DoNextAction(nullptr, 0, (minimal || min));
+    }
+#else
     currentEngine->DoNextAction(nullptr, 0, (minimal || min));
+#endif
 
     if (minimal)
     {
@@ -1698,6 +1848,7 @@ void PlayerbotAI::DoNextAction(bool min)
         bot->RemoveAurasByType(SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED);
         bot->RemoveAurasByType(SPELL_AURA_MOD_INCREASE_MOUNTED_FLIGHT_SPEED);
     }
+
 }
 
 void PlayerbotAI::ReInitCurrentEngine()

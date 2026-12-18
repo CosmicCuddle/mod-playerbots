@@ -16,13 +16,15 @@
 class PlayerbotIdentityGeneration
 {
 public:
+    enum class PassByIdentity : std::uint8_t { Unknown, RandomBot, Human };
+
     static PlayerbotIdentityGeneration& Instance()
     {
         static PlayerbotIdentityGeneration generations;
         return generations;
     }
 
-    std::uint64_t IssueLogin(ObjectGuid guid)
+    std::uint64_t IssueLogin(ObjectGuid guid, PassByIdentity identity = PassByIdentity::Unknown)
     {
         if (!guid.IsPlayer())
             return 0;
@@ -36,7 +38,7 @@ public:
             return 0;
         }
         std::uint64_t generation = _nextLogin++;
-        _logins[key] = generation;
+        _logins[key] = LoginRecord{generation, identity};
         AdvanceAmmoScopeLocked(key);
         return generation;
     }
@@ -45,7 +47,41 @@ public:
     {
         std::lock_guard<std::mutex> lock(_mutex);
         auto const it = _logins.find(guid.GetRawValue());
-        return it == _logins.end() ? 0 : it->second;
+        return it == _logins.end() ? 0 : it->second.generation;
+    }
+
+    // Positive publication from the existing world-thread bot login path only.
+    // Readers must still check the current headless session and autonomy.
+    // Return the login generation as evidence, never a player pointer.
+    std::uint64_t CurrentPassByRandomBotLogin(ObjectGuid guid) const
+    {
+        if (!guid.IsPlayer())
+            return 0;
+        std::lock_guard<std::mutex> lock(_mutex);
+        auto const it = _logins.find(guid.GetRawValue());
+        return it != _logins.end() && it->second.identity == PassByIdentity::RandomBot ?
+            it->second.generation : 0;
+    }
+
+    std::uint64_t CurrentPassByHumanLogin(ObjectGuid guid) const
+    {
+        if (!guid.IsPlayer())
+            return 0;
+        std::lock_guard<std::mutex> lock(_mutex);
+        auto const it = _logins.find(guid.GetRawValue());
+        return it != _logins.end() && it->second.identity == PassByIdentity::Human ?
+            it->second.generation : 0;
+    }
+
+    // A client character with AI attached is no longer an eligible human.
+    // Do not retire its existing general login/invitation/ammo generations.
+    // Conservative: no re-publication until another verified normal login.
+    void RevokePassByHuman(ObjectGuid guid)
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        auto it = _logins.find(guid.GetRawValue());
+        if (it != _logins.end() && it->second.identity == PassByIdentity::Human)
+            it->second.identity = PassByIdentity::Unknown;
     }
 
     void RetireLogin(ObjectGuid guid)
@@ -107,7 +143,12 @@ private:
             _ammoScope[key] = _nextAmmoScope++;
     }
     mutable std::mutex _mutex;
-    std::unordered_map<std::uint64_t, std::uint64_t> _logins;
+    struct LoginRecord
+    {
+        std::uint64_t generation;
+        PassByIdentity identity;
+    };
+    std::unordered_map<std::uint64_t, LoginRecord> _logins;
     std::unordered_map<std::uint64_t, std::uint64_t> _invitations;
     std::unordered_map<std::uint64_t, std::uint64_t> _ammoScope;
     std::uint64_t _nextAmmoScope = 1;

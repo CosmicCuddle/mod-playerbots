@@ -22,6 +22,16 @@
 #include "GroupScript.h"
 #include "Group.h"
 #include "PlayerbotIdentityGeneration.h"
+#include "DynamicPassByBuffRuntimeGate.h"
+#include "DynamicPassByBuffUpdateScope.h"
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+#include "DynamicPassByBuffDiagnostics.h"
+#endif
+#if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE) && COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE == 1
+#include "DynamicPassByBuffIPBridge.h"
+#endif
+#include "DynamicPassByBuffCoordinator.h"
+#include "SpellDefines.h"
 #include "PlayerScript.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotCommandScript.h"
@@ -153,7 +163,9 @@ public:
     {
         if (!player->GetSession()->IsHeadless())
         {
-            PlayerbotIdentityGeneration::Instance().IssueLogin(player->GetGUID());
+            PlayerbotIdentityGeneration::Instance().IssueLogin(player->GetGUID(),
+                GET_PLAYERBOT_AI(player) ? PlayerbotIdentityGeneration::PassByIdentity::Unknown :
+                PlayerbotIdentityGeneration::PassByIdentity::Human);
             PlayerbotsMgr::instance().AddPlayerbotData(player, false);
             sRandomPlayerbotMgr.OnPlayerLogin(player);
 
@@ -280,6 +292,9 @@ public:
 
         if (botAI != nullptr)
         {
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+            DynamicPassByBuff::ScopedPlayerUpdate scope(player);
+#endif
             botAI->UpdateAI(diff);
         }
 
@@ -575,9 +590,27 @@ class PlayerbotsWorldScript : public WorldScript
 public:
     PlayerbotsWorldScript() : WorldScript("PlayerbotsWorldScript", {
         WORLDHOOK_ON_BEFORE_WORLD_INITIALIZED,
+#if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE) && COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE == 1
+        WORLDHOOK_ON_BEFORE_CONFIG_LOAD,
+        WORLDHOOK_ON_AFTER_CONFIG_LOAD,
+#endif
         WORLDHOOK_ON_UPDATE,
         WORLDHOOK_ON_SHUTDOWN
     }) {}
+
+#if defined(COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE) && COSMIC_DYNAMIC_PASS_BY_BUFF_IP_STATIC_BRIDGE == 1
+    void OnBeforeConfigLoad(bool /*reload*/) override
+    {
+        DynamicPassByBuff::PassByIPConfig.Invalidate();
+    }
+
+    void OnAfterConfigLoad(bool /*reload*/) override
+    {
+        // All before-config hooks have completed. Pinned IP loads these
+        // fields in its before hook; its after hook does not modify them.
+        DynamicPassByBuff::PublishNativeIPConfig();
+    }
+#endif
 
     void OnBeforeWorldInitialized() override
     {
@@ -602,6 +635,14 @@ public:
         LOG_INFO("server.loading", "Load Playerbots Config...");
 
         sPlayerbotAIConfig.Initialize();
+        DynamicPassByBuff::SetStartupRequest(sPlayerbotAIConfig.Enabled &&
+            sConfigMgr->GetOption<bool>("Playerbots.DynamicPassByBuffing.Enabled", false));
+        LOG_INFO("server.loading", "DynamicPassByBuff startup: requested={} runtime={}",
+            DynamicPassByBuff::RequestedAtStartup(), COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE);
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+        LOG_INFO("server.loading", "DynamicPassByBuff startup: ip_cap={}",
+            DynamicPassByBuff::PassByIPConfig.ReadCap());
+#endif
 
         LOG_INFO("server.loading", ">> Loaded playerbots config in {} ms", GetMSTimeDiffToNow(oldMSTime));
         LOG_INFO("server.loading", " ");
@@ -621,6 +662,26 @@ public:
         sRandomPlayerbotMgr.UpdateSessions();  // Per-bot packet queues, world thread only
         PlayerbotWorldThreadProcessor::instance().Update(diff);
         sRandomPlayerbotMgr.UpdateAI(diff);  // World thread only
+#if defined(COSMIC_SPELL_CAST_RETIREMENT_RECEIPT_VERSION) && COSMIC_SPELL_CAST_RETIREMENT_RECEIPT_VERSION == 1
+        // No allocation or lock when unused; terminal receipts drain even
+        // when the feature is disabled or the originating bot logged out.
+        DynamicPassByBuff::Coordinator<SpellCastRetirementReceipt>::PollIfStarted();
+#endif
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+        if (DynamicPassByBuff::DiagnosticsEnabled && DynamicPassByBuff::RequestedAtStartup())
+        {
+            static uint32 elapsed = 0;
+            constexpr uint32 interval = 30000;
+            if (diff >= interval - elapsed)
+            {
+                elapsed = 0;
+                LOG_INFO("server.loading", "DynamicPassByBuff interval: {}",
+                    DynamicPassByBuff::DrainDiagnostics());
+            }
+            else
+                elapsed += diff;
+        }
+#endif
     }
 
     // Runs before the sessions are kicked on server shutdown

@@ -8,11 +8,15 @@
 #define PLAYERBOTS_ENGINE_H
 
 #include "Multiplier.h"
+#include "DynamicPassByBuffUpdateScope.h"
 #include "PlayerbotAIAware.h"
 #include "Queue.h"
 #include "Strategy.h"
 #include "Trigger.h"
 #include <map>
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+#include <functional>
+#endif
 
 class Action;
 class ActionNode;
@@ -54,6 +58,9 @@ public:
     void Add(ActionExecutionListener* listener) { listeners.push_back(listener); }
 
     void Remove(ActionExecutionListener* listener) { listeners.remove(listener); }
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    bool Empty() const { return listeners.empty(); }
+#endif
 
 private:
     std::list<ActionExecutionListener*> listeners;
@@ -80,6 +87,10 @@ public:
     std::string const GetLastAction() { return lastAction; }
 
     virtual bool DoNextAction(Unit*, uint32 depth = 0, bool minimal = false);
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    bool DoNextActionWithPassBy(bool minimal, std::function<bool()> const& attempt);
+    bool PassByRoutineSlotReady();
+#endif
     ActionResult ExecuteAction(std::string const name, Event event = Event(), std::string const qualifier = "");
 
     void AddActionExecutionListener(ActionExecutionListener* listener) { actionExecutionListeners.Add(listener); }
@@ -95,6 +106,9 @@ public:
 private:
     std::string const ResolveStrategyName(std::string const name);
     void PushDefaultActions();
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    bool DoNextActionImpl(bool minimal, std::function<bool()> const* attempt);
+#endif
     ActionNode* CreateActionNode(std::string const name);
 
     void LogValues();

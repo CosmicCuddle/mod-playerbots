@@ -517,7 +517,7 @@ Player* PlayerbotHolder::GetPlayerBot(ObjectGuid::LowType lowGuid) const
     return (it == playerBots.end()) ? 0 : it->second;
 }
 
-void PlayerbotHolder::OnBotLogin(Player* const bot)
+void PlayerbotHolder::OnBotLogin(Player* const bot, bool ownerlessWorldLogin)
 {
     // Prevent duplicate login
     if (playerBots.find(bot->GetGUID()) != playerBots.end())
@@ -538,7 +538,16 @@ void PlayerbotHolder::OnBotLogin(Player* const bot)
         return;
     }
 
-    PlayerbotIdentityGeneration::Instance().IssueLogin(bot->GetGUID());
+    // Only the world-thread login operation can supply ownerlessWorldLogin.
+    // Do not read the mutable random manager from a map worker.
+    bool const verifiedPassByRandomBot = ownerlessWorldLogin &&
+        this == static_cast<PlayerbotHolder*>(&sRandomPlayerbotMgr) &&
+        bot->GetSession() && bot->GetSession()->IsHeadless() &&
+        !bot->IsGameMaster() && sRandomPlayerbotMgr.IsRandomBot(bot) &&
+        !sRandomPlayerbotMgr.IsAddclassBot(bot);
+    PlayerbotIdentityGeneration::Instance().IssueLogin(bot->GetGUID(), verifiedPassByRandomBot ?
+        PlayerbotIdentityGeneration::PassByIdentity::RandomBot :
+        PlayerbotIdentityGeneration::PassByIdentity::Unknown);
 
     Player* master = botAI->GetMaster();
 
@@ -1866,6 +1875,8 @@ void PlayerbotsMgr::AddPlayerbotData(Player* player, bool isBotAI)
     }
     else
     {
+        // Invalidate pass-by human evidence before attaching any AI.
+        PlayerbotIdentityGeneration::Instance().RevokePassByHuman(player->GetGUID());
         std::unordered_map<ObjectGuid, PlayerbotAIBase*>::iterator itr = _playerbotsAIMap.find(player->GetGUID());
         if (itr != _playerbotsAIMap.end())
         {
