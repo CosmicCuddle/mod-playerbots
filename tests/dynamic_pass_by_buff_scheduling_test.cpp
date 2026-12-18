@@ -1,4 +1,4 @@
-// Source-only idle scheduling contract. Not compiled or executed.
+// Pure priority-slot and scheduling contract.
 #include "../src/Bot/DynamicPassByBuffScheduling.h"
 #include "../src/Bot/DynamicPassByBuffRuntimeGate.h"
 #include <cassert>
@@ -7,6 +7,24 @@ using namespace DynamicPassByBuff;
 constexpr IdleTickFacts idle{true,true,true,true,true,true,true,false,true,true};
 static_assert(CanSchedule(idle));
 static_assert(!CanSchedule({}));
+static_assert(IsRoutinePassBySlot("", 0.0f, false));
+static_assert(IsRoutinePassBySlot("new rpg status update", 11.0f, false));
+static_assert(IsRoutinePassBySlot("new rpg wander npc", 3.0f, false));
+static_assert(IsRoutinePassBySlot("move to rpg target", 5.0f, false));
+static_assert(IsRoutinePassBySlot("move to travel target", 1.0f, false));
+static_assert(IsRoutinePassBySlot("choose travel target", 6.0f, false));
+static_assert(!IsRoutinePassBySlot("new rpg status update", 11.01f, false));
+static_assert(!IsRoutinePassBySlot("new rpg status update", 11.0f, true));
+static_assert(!IsRoutinePassBySlot("new rpg travel flight", 3.0f, false));
+static_assert(!IsRoutinePassBySlot("new rpg do quest", 3.0f, false));
+static_assert(!IsRoutinePassBySlot("new rpg outdoor pvp", 3.0f, false));
+static_assert(!IsRoutinePassBySlot("new rpg do gather", 3.0f, false));
+static_assert(!IsRoutinePassBySlot("heal", 1.0f, false));
+static_assert(!IsRoutinePassBySlot("attack", 1.0f, false));
+static_assert(!IsRoutinePassBySlot("unknown", 0.1f, false));
+static_assert(!IsRoutinePassBySlot("travel", -1.0f, false));
+static_assert(!IsRoutinePassBySlot("", 1.0f, false));
+static_assert(!IsRoutinePassBySlot("move random", 2.0f, false));
 int main()
 {
     auto f = idle;
