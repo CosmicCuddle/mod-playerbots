@@ -8,6 +8,7 @@
 #if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
 #include "DynamicPassByBuffScheduling.h"
 #include "DynamicPassByBuffDiagnostics.h"
+#include <algorithm>
 #include <chrono>
 #endif
 #include "Action.h"
