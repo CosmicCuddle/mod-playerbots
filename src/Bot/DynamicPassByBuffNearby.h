@@ -66,7 +66,10 @@ namespace DynamicPassByBuff
     class NearbyEncounterState
     {
     public:
-        bool BeginScan(Tick now, PlayerKey bot)
+        // Start the first-scan stagger when the eligible bot starts its
+        // normal AI update, not when a rare scheduling slot finally appears.
+        // This does not perform a scan or mutate encounter/cooldown state.
+        bool Prime(Tick now, PlayerKey bot)
         {
             if (!bot)
                 return false;
@@ -76,7 +79,12 @@ namespace DynamicPassByBuff
                 firstSeenAt_ = now;
                 botKey_ = bot;
             }
-            if (bot != botKey_ || !Elapsed(now, firstSeenAt_, bot % DefaultScanInterval) ||
+            return bot == botKey_ && now >= firstSeenAt_;
+        }
+
+        bool BeginScan(Tick now, PlayerKey bot)
+        {
+            if (!Prime(now, bot) || !Elapsed(now, firstSeenAt_, bot % DefaultScanInterval) ||
                 !ledger.BeginScan(now))
                 return false;
             scanOpen_ = true;
