@@ -20,7 +20,7 @@ namespace DynamicPassByBuff
         auto const id = static_cast<int32>(info.Id);
         for (int32 offset : {int32(SPELL_LINK_CAST), int32(SPELL_LINK_HIT), int32(SPELL_LINK_AURA)})
             if (sSpellMgr->GetSpellLinked(id + offset) ||
-                sSpellMgr->GetSpellLinked(-id + offset))
+                sSpellMgr->GetSpellLinked(-id - offset))
                 return true;
         return false;
     }
