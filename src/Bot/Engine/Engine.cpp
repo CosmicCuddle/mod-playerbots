@@ -5,6 +5,9 @@
  */
 
 #include "Engine.h"
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+#include "DynamicPassByBuffScheduling.h"
+#endif
 #include "Action.h"
 #include "Event.h"
 #include "PerfMonitor.h"
@@ -142,13 +145,23 @@ void Engine::Init()
     }
 }
 
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
 bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
 {
-    LogAction("--- AI Tick ---");
-#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
-    passByIdleFallbackReady_ = false;
-    bool ordinaryUsefulActionSeen = false;
+    return DoNextActionImpl(minimal, nullptr);
+}
+
+bool Engine::DoNextActionWithPassBy(bool minimal, std::function<bool()> const& attempt)
+{
+    return DoNextActionImpl(minimal, &attempt);
+}
+
+bool Engine::DoNextActionImpl(bool minimal, std::function<bool()> const* attempt)
+#else
+bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
 #endif
+{
+    LogAction("--- AI Tick ---");
 
     if (sPlayerbotAIConfig.LogValuesPerTick)
         LogValues();
@@ -163,6 +176,22 @@ bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
     // Update triggers and push default actions
     ProcessTriggers(minimal);
     PushDefaultActions();
+
+#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+    // Decide against the actual highest-priority queued ordinary work before
+    // popping anything. One synchronous opportunity only. If no native
+    // dispatch is reached, execute the ordinary queue exactly as before.
+    if (attempt && !minimal && !testMode)
+    {
+        auto* top = queue.Peek();
+        bool const routine = top ?
+            (top->getAction() && DynamicPassByBuff::IsRoutinePassBySlot(
+                top->getAction()->getName(), top->getRelevance(), top->isSkipPrerequisites())) :
+            queue.Size() == 0;
+        if (routine && (*attempt)())
+            return true; // do not touch the queue or run a second action after dispatch
+    }
+#endif
 
     uint32 iterations = 0;
     uint32 iterationsPerTick = queue.Size() * (minimal ? 2 : sPlayerbotAIConfig.IterationsPerTick);
@@ -189,11 +218,6 @@ bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
         }
         else if (action->isUseful())
         {
-#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
-            // Even an impossible/blocked/failed useful action is evidence
-            // of ordinary work. Do not treat it as a safe idle interval.
-            ordinaryUsefulActionSeen = true;
-#endif
             // Apply multipliers early to avoid unnecessary iterations
             for (Multiplier* multiplier : multipliers)
             {
@@ -272,10 +296,6 @@ bool Engine::DoNextAction(Unit* /*unit*/, uint32 /*depth*/, bool minimal)
         LogAction("no actions executed");
 
     queue.RemoveExpired();
-#if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
-    passByIdleFallbackReady_ = !minimal && !testMode && !actionExecuted &&
-        !ordinaryUsefulActionSeen && queue.Size() == 0;
-#endif
 
     return actionExecuted;
 }
