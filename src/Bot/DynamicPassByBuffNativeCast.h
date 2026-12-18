@@ -6,6 +6,7 @@
 #define PLAYERBOTS_DYNAMIC_PASS_BY_BUFF_NATIVE_CAST_H
 
 #include "DynamicPassByBuffAttempt.h"
+#include "DynamicPassByBuffDiagnostics.h"
 #include "DynamicPassByBuffIPBridge.h"
 #include "DynamicPassByBuffNativeAuras.h"
 #include "DynamicPassByBuffCoordinator.h"
@@ -157,6 +158,8 @@ namespace DynamicPassByBuff
         CastSpellExtraArgs args(TRIGGERED_NONE);
         args.RetirementReceipt = receipt;
         SpellCastResult const result = bot->CastSpell(target, spell, args);
+        RecordDiagnostic(result == SPELL_CAST_OK ? Diagnostic::NativeCastOK :
+            Diagnostic::NativeCastRejected);
 
         // A rejected prepare or exact retirement is terminal, not proof
         // that an aura was applied. Never discard a claimed pending receipt.
