@@ -7,6 +7,7 @@
 
 #include "DynamicPassByBuffUpdateScope.h"
 #if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
+#include "DynamicPassByBuffDiagnostics.h"
 #include "DynamicPassByBuffNativeCast.h"
 #include "DynamicPassByBuffNativeNearby.h"
 #include "DynamicPassByBuffNativeRoles.h"
@@ -64,10 +65,16 @@ namespace DynamicPassByBuff
         std::uint64_t const domain = (std::uint64_t(map->GetId()) << 32) |
             (std::uint64_t(map->GetInstanceId()) + 1);
 
+        RecordDiagnostic(Diagnostic::ScanStarted);
         NativeNearbyVisitor visitor(*bot);
         if (!CollectNativeNearby(bot, visitor, true, true))
+        {
+            RecordDiagnostic(Diagnostic::ScanFailed);
             return; // partial overflow or transitional state: no cast
+        }
         auto const candidates = state.encounters.Apply(visitor.snapshot, now, domain);
+        if (!candidates[0].key)
+            RecordDiagnostic(Diagnostic::NoShortlist);
         for (auto const& nearby : candidates)
         {
             if (!nearby.key || !CanSchedule(readIdle()))
@@ -77,10 +84,16 @@ namespace DynamicPassByBuff
                 target->FindMap() != map || bot->FindMap() != map ||
                 target->GetGUID().GetRawValue() != nearby.key ||
                 bot->GetExactDistSq(*target) > DetectionRadius * DetectionRadius)
+            {
+                RecordDiagnostic(Diagnostic::TargetInvalid);
                 continue;
+            }
             auto const originalLogin = ReadLoginProof(bot, target);
             if (!originalLogin.botEpoch || !originalLogin.humanEpoch)
+            {
+                RecordDiagnostic(Diagnostic::LoginInvalid);
                 continue;
+            }
 
             auto readProof = [&]()
             {
@@ -111,9 +124,18 @@ namespace DynamicPassByBuff
                     !SameLoginProof(originalLogin, ReadLoginProof(bot, target)) ||
                     !Priority(caster, rank.family, ReadRecipient(target, ReadThornsContext(bot, target))))
                     return CandidateFacts{};
-                return ReadNativeCandidate(bot, target, rank,
+                auto const facts = ReadNativeCandidate(bot, target, rank,
                     ReadVanillaProgression(bot, target, idle.owningMap && idle.configReadSafe),
                     idle.safeRoute);
+                if (!facts.eraLegal || !facts.known || facts.nativeRank != rank.id)
+                    RecordDiagnostic(Diagnostic::RankRejected);
+                else if (!facts.instantSingleTarget)
+                    RecordDiagnostic(Diagnostic::ShapeRejected);
+                else if (!facts.nativeCastAllowed || !facts.preservesRouteAndState)
+                    RecordDiagnostic(Diagnostic::CastPreflightRejected);
+                else if (!CanChoose(rank, facts))
+                    RecordDiagnostic(Diagnostic::AuraRejected);
+                return facts;
             };
 
             // First complete a read-only selection; do not allocate the
@@ -121,8 +143,22 @@ namespace DynamicPassByBuff
             auto encounter = readEncounter();
             encounter.encounterAttemptAvailable = state.encounters.ledger.CanAttempt(nearby.key, now);
             auto const role = ReadRecipient(target, ReadThornsContext(bot, target)); // reactive context is rechecked before dispatch
+            if (!Eligible(encounter))
+            {
+                if (!encounter.progressionAllowed)
+                    RecordDiagnostic(Diagnostic::PairProgression);
+                else if (!encounter.friendlyAndVisible)
+                    RecordDiagnostic(Diagnostic::PairVisibility);
+                else if (!encounter.pvpAllowed)
+                    RecordDiagnostic(Diagnostic::PairPvP);
+                else if (!encounter.inRangeAndLineOfSight)
+                    RecordDiagnostic(Diagnostic::PairRange);
+                else
+                    RecordDiagnostic(Diagnostic::PairOther);
+            }
             if (!Choose(encounter, caster, role, evaluate))
                 continue;
+            RecordDiagnostic(Diagnostic::Selected);
 
             auto& shared = Shared::Instance();
             auto beginCast = [&](std::uint32_t spell, Reservation token)
@@ -143,6 +179,14 @@ namespace DynamicPassByBuff
             };
             auto const result = AttemptOne(state.encounters.ledger, shared,
                 nearby.key, now, caster, role, readEncounter, evaluate, beginCast);
+            switch (result.status)
+            {
+                case AttemptStatus::Contended: RecordDiagnostic(Diagnostic::AttemptContended); break;
+                case AttemptStatus::Cancelled: RecordDiagnostic(Diagnostic::AttemptCancelled); break;
+                case AttemptStatus::Pending: RecordDiagnostic(Diagnostic::AttemptPending); break;
+                case AttemptStatus::Settled: RecordDiagnostic(Diagnostic::AttemptSettled); break;
+                case AttemptStatus::Skipped: break;
+            }
             // Never continue through borrowed pointers after dispatch:
             // native scripts could have changed player/map state.
             if (result.status != AttemptStatus::Skipped)
