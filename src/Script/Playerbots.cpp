@@ -668,7 +668,7 @@ public:
         DynamicPassByBuff::Coordinator<SpellCastRetirementReceipt>::PollIfStarted();
 #endif
 #if COSMIC_DYNAMIC_PASS_BY_BUFF_RUNTIME_AVAILABLE
-        if (DynamicPassByBuff::RequestedAtStartup())
+        if (DynamicPassByBuff::DiagnosticsEnabled && DynamicPassByBuff::RequestedAtStartup())
         {
             static uint32 elapsed = 0;
             constexpr uint32 interval = 30000;
