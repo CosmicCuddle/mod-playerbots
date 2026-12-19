@@ -14,12 +14,16 @@
 #include "Playerbots.h"
 #include "RandomPlayerbotMgr.h"
 #include "ServerFacade.h"
+#include "ScriptMgr.h"
 
 // Top of the default start-zone brackets (Playerbots.ZoneBracket.*).
 constexpr uint32 START_ZONE_GRAVEYARD_MAX_LEVEL = 12;
 
 bool ReviveFromCorpseAction::Execute(Event event)
 {
+    if (!bot->IsAlive() && !sScriptMgr->OnPlayerCanResurrect(bot))
+        return false;
+
     // BG ghosts are revived by spirit healer waves; teleporting to a world graveyard removes them from the BG.
     if (bot->InBattleground())
         return false;
@@ -81,6 +85,9 @@ bool ReviveFromCorpseAction::Execute(Event event)
 
 bool FindCorpseAction::Execute(Event /*event*/)
 {
+    if (!bot->IsAlive() && !sScriptMgr->OnPlayerCanResurrect(bot))
+        return false;
+
     if (bot->InBattleground())
         return false;
 
@@ -207,7 +214,7 @@ bool FindCorpseAction::isUseful()
     if (bot->InBattleground())
         return false;
 
-    return bot->GetCorpse();
+    return bot->GetCorpse() && sScriptMgr->OnPlayerCanResurrect(bot);
 }
 
 GraveyardStruct const* SpiritHealerAction::GetGrave(bool startZone)
@@ -304,6 +311,9 @@ GraveyardStruct const* SpiritHealerAction::GetGrave(bool startZone)
 
 bool SpiritHealerAction::Execute(Event /*event*/)
 {
+    if (!bot->IsAlive() && !sScriptMgr->OnPlayerCanResurrect(bot))
+        return false;
+
     // GetGrave() picks world graveyards; teleporting there from a BG removes the bot from it.
     if (bot->InBattleground())
         return false;
@@ -321,6 +331,9 @@ bool SpiritHealerAction::Execute(Event /*event*/)
     GraveyardStruct const* ClosestGrave =
         GetGrave(dCount > 10 || deadTime > 15 * MINUTE || AI_VALUE(uint8, "durability") < 10);
 
+    if (!ClosestGrave)
+        return false;
+
     if (bot->GetDistance2d(ClosestGrave->x, ClosestGrave->y) < sPlayerbotAIConfig.SightDistance)
     {
         GuidVector npcs = AI_VALUE(GuidVector, "nearest npcs");
@@ -333,6 +346,8 @@ bool SpiritHealerAction::Execute(Event /*event*/)
                           bot->GetTeamId() == TEAM_ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName());
                 PlayerbotChatHandler ch(bot);
                 bot->ResurrectPlayer(0.5f);
+                if (!bot->IsAlive())
+                    return false;
                 bot->SpawnCorpseBones();
                 context->GetValue<Unit*>("current target")->Set(nullptr);
                 bot->SetTarget();
@@ -375,4 +390,4 @@ bool SpiritHealerAction::Execute(Event /*event*/)
     return false;
 }
 
-bool SpiritHealerAction::isUseful() { return bot->HasPlayerFlag(PLAYER_FLAGS_GHOST); }
+bool SpiritHealerAction::isUseful() { return bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) && sScriptMgr->OnPlayerCanResurrect(bot); }
