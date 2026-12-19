@@ -825,6 +825,9 @@ void PlayerbotFactory::Prepare()
 
 void PlayerbotFactory::Randomize(bool incremental)
 {
+    if (!bot || bot->IsAutomatedMaintenanceBlocked())
+        return;
+
     // if (sPlayerbotAIConfig.DisableRandomLevels)
     //     return;
 
@@ -1089,6 +1092,9 @@ void PlayerbotFactory::Randomize(bool incremental)
 
 void PlayerbotFactory::Refresh()
 {
+    if (!bot || bot->IsAutomatedMaintenanceBlocked())
+        return;
+
     // Prepare();
     // if (!sPlayerbotAIConfig.EquipAndSpecPersistence ||
     //     bot->GetLevel() < sPlayerbotAIConfig.EquipAndSpecPersistenceLevel)
