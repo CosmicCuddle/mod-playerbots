@@ -5736,7 +5736,9 @@ void PlayerbotFactory::InitReputation()
         // Only set reputation if it's lower than the required Honored value
         if (currentRep < honoredRep)
         {
-            repMgr.SetReputation(factionEntry, honoredRep);
+            // Factory seeding is an absolute standing assignment, not a quest or kill.
+            ReputationRewardContext context{ReputationRewardKind::BotSeed, 0, factionId};
+            repMgr.SetReputationWithContext(factionEntry, honoredRep, context);
         }
     }
 }
