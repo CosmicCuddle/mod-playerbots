@@ -82,10 +82,12 @@ bool HireAction::Execute(Event /*event*/)
 
     botAI->TellMaster("I will join you at your next relogin");
 
+    // Remove can synchronously log out and destroy the Player and its
+    // session. Capture the identity before relinquishing that ownership.
+    uint32 const botGuid = bot->GetGUID().GetCounter();
     bot->SetMoney(moneyReq);
     RandomPlayerbotMgr::instance().Remove(bot);
-    CharacterDatabase.Execute("UPDATE characters SET account = {} WHERE guid = {}", account,
-                              bot->GetGUID().GetCounter());
+    CharacterDatabase.Execute("UPDATE characters SET account = {} WHERE guid = {}", account, botGuid);
 
     return true;
 }
