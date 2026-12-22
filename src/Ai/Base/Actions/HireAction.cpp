@@ -8,6 +8,21 @@
 #include "Event.h"
 #include "PlayerbotAI.h"
 #include "RandomPlayerbotMgr.h"
+#include "WorldSession.h"
+
+#if __has_include("CharacterPurchaseAdmissionGuard.h")
+#include "CharacterPurchaseAdmissionGuard.h"
+namespace
+{
+    template<class Session>
+    bool ExperimentalOwnershipEnabled()
+    {
+        if constexpr (requires { Session::ProtectedWriteOwnershipEnabled(); })
+            return Session::ProtectedWriteOwnershipEnabled();
+        return false;
+    }
+}
+#endif
 
 bool HireAction::Execute(Event /*event*/)
 {
@@ -52,12 +67,27 @@ bool HireAction::Execute(Event /*event*/)
         return false;
     }
 
+#if __has_include("CharacterPurchaseAdmissionGuard.h")
+    // Hiring changes account ownership through the legacy asynchronous raw
+    // writer. It cannot transfer an attached, leased bot safely yet.
+    // Refuse before changing money, removing the bot or reporting success.
+    // A retained/uncertain purchase remains blocked even with the experiment off.
+    if (ExperimentalOwnershipEnabled<WorldSession>() ||
+        !Acore::CharacterWriteOrdering::MayLoadWithoutPendingPurchase(bot->GetGUID().GetCounter(), false))
+    {
+        botAI->TellMaster("Character hiring is unavailable while protected ownership or purchase reconciliation is required.");
+        return false;
+    }
+#endif
+
     botAI->TellMaster("I will join you at your next relogin");
 
+    // Remove can synchronously log out and destroy the Player and its
+    // session. Capture the identity before relinquishing that ownership.
+    uint32 const botGuid = bot->GetGUID().GetCounter();
     bot->SetMoney(moneyReq);
     RandomPlayerbotMgr::instance().Remove(bot);
-    CharacterDatabase.Execute("UPDATE characters SET account = {} WHERE guid = {}", account,
-                              bot->GetGUID().GetCounter());
+    CharacterDatabase.Execute("UPDATE characters SET account = {} WHERE guid = {}", account, botGuid);
 
     return true;
 }
