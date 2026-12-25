@@ -15,6 +15,7 @@
 #include "ReputationMgr.h"
 #include "Trainer.h"
 #include "ScriptMgr.h"
+#include "WorldSession.h"
 
 namespace
 {
@@ -236,6 +237,18 @@ bool MaintenanceAction::Execute(Event /*event*/)
         return false;
     }
 
+    // Admit the entire synchronous equipment operation before the first
+    // mutation. Free repair at the end is part of this same operation.
+    auto* session=bot->GetSession();
+    if (!session)
+        return false;
+    auto repairScope=session->TryEnterLegacyRepair(bot);
+    if (!repairScope)
+    {
+        botAI->TellError("Equipment maintenance is temporarily unavailable while a protected repair is pending.");
+        return false;
+    }
+
     botAI->TellMaster("I'm maintaining");
     PlayerbotFactory factory(bot, bot->GetLevel());
 
@@ -343,6 +356,7 @@ bool BisGearAction::RunAutogearFallback(uint16 effectiveIlvl)
         "bis_no_rows_fallback",
         "No BiS for your tier/spec/level, check cfg, running autogear instead", {}));
 
+    // Execute retains its outer repair admission across this private fallback.
     // Wipe all equipped slots so autogear gears from scratch at the requested ilvl
     // (avoids old high-tier items surviving the incremental 1.2x threshold).
     PlayerbotFactory::DestroyEquippedGear(bot);
@@ -439,6 +453,18 @@ bool BisGearAction::Execute(Event event)
                                                &resolvedIlvl);
     if (bisMap.empty())
         bisMap = sBisListMgr->GetBisForNearest(ilvl, BIS_ILVL_FALLBACK_WINDOW, cls, tab, faction, &resolvedIlvl);
+
+    // Admit the entire synchronous equipment operation before the first
+    // mutation. Free repair at the end is part of this same operation.
+    auto* session=bot->GetSession();
+    if (!session)
+        return false;
+    auto repairScope=session->TryEnterLegacyRepair(bot);
+    if (!repairScope)
+    {
+        botAI->TellError("Equipment maintenance is temporarily unavailable while a protected repair is pending.");
+        return false;
+    }
 
     // No rows within fallback window -> full autogear fallback at the effective ilvl.
     if (bisMap.empty())
@@ -740,6 +766,18 @@ bool AutoGearAction::Execute(Event event)
                     "Config caps item level at %limit, gearing to that instead of %requested.", phs));
             }
         }
+    }
+
+    // Admit the entire synchronous equipment operation before the first
+    // mutation. Free repair at the end is part of this same operation.
+    auto* session=bot->GetSession();
+    if (!session)
+        return false;
+    auto repairScope=session->TryEnterLegacyRepair(bot);
+    if (!repairScope)
+    {
+        botAI->TellError("Equipment maintenance is temporarily unavailable while a protected repair is pending.");
+        return false;
     }
 
     std::map<std::string, std::string> announcePhs;
