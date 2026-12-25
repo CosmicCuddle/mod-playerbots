@@ -932,6 +932,15 @@ std::string const PlayerbotHolder::ProcessBotCommand(std::string const cmd, Obje
     }
     else if (cmd == "refresh")
     {
+        // Admit the complete factory refresh before inventory clearing,
+        // equipment, resurrection or gold effects; not just its free repair.
+        auto* session=bot->GetSession();
+        if (!session)
+            return "refresh unavailable: no attached session";
+        auto repairScope=session->TryEnterLegacyRepair(bot);
+        if (!repairScope)
+            return "refresh unavailable: protected repair pending";
+
         PlayerbotFactory factory(bot, bot->GetLevel());
         factory.Refresh();
         return "ok";

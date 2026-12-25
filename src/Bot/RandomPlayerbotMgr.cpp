@@ -43,6 +43,7 @@
 #include "TravelMgr.h"
 #include "Unit.h"
 #include "World.h"
+#include "WorldSession.h"
 #include "WorldSessionMgr.h"
 #include <algorithm>
 #include <boost/thread/thread.hpp>
@@ -1689,12 +1690,33 @@ bool RandomPlayerbotMgr::ProcessBot(Player* bot)
 
         if (!GetEventValue(botId, "revive"))
         {
+            // Defer this scheduled bot refresh as a whole; do not clear
+            // dead/revive events or report a revival when admission fails.
+            // Death detection above and ordinary spirit release are unchanged.
+            auto* session=bot->GetSession();
+            if (!session)
+                return false;
+            auto repairScope=session->TryEnterLegacyRepair(bot);
+            if (!repairScope)
+                return false;
+
             Revive(bot);
             return true;
         }
 
         return false;
     }
+
+    // The alive scheduled update may leave groups, randomize equipment,
+    // refresh inventory/gold and teleport before scheduling completion.
+    // Keep a single scope across the complete synchronous update rather
+    // than refuse a nested free repair after earlier mutations.
+    auto* session=bot->GetSession();
+    if (!session)
+        return false;
+    auto repairScope=session->TryEnterLegacyRepair(bot);
+    if (!repairScope)
+        return false;
 
     // leave group if leader is rndbot
     Group* group = bot->GetGroup();
