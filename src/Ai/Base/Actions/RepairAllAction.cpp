@@ -8,6 +8,7 @@
 #include "ChatHelper.h"
 #include "Event.h"
 #include "Playerbots.h"
+#include "WorldSession.h"
 
 bool RepairAllAction::Execute(Event /*event*/)
 {
@@ -17,6 +18,17 @@ bool RepairAllAction::Execute(Event /*event*/)
         Creature* unit = bot->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_REPAIR);
         if (!unit)
             continue;
+
+        // A repair may also change facing, feign-death state, temporary
+        // cheat gold and the bot death counter. Admit the whole synchronous
+        // action before any of those effects, not individual item repairs.
+        // Requires the shared Core's scoped ordinary repair admission API.
+        auto* session=bot->GetSession();
+        if (!session)
+            return false;
+        auto repairScope=session->TryEnterLegacyRepair(bot);
+        if (!repairScope)
+            return false;
 
         if (bot->HasUnitState(UNIT_STATE_DIED))
             bot->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
@@ -30,7 +42,9 @@ bool RepairAllAction::Execute(Event /*event*/)
             bot->SetMoney(10000000);
         }
 
-        // Repair weapons first.
+        // Repair weapons first under the original whole-action scope.
+        // Keep the existing order and amounts; do not independently admit
+        // each weapon after temporary gold has already been set.
         uint32 totalCost = bot->DurabilityRepair(EQUIPMENT_SLOT_MAINHAND, true, discountMod, false);
         totalCost += bot->DurabilityRepair(EQUIPMENT_SLOT_RANGED, true, discountMod, false);
         totalCost += bot->DurabilityRepair(EQUIPMENT_SLOT_OFFHAND, true, discountMod, false);
