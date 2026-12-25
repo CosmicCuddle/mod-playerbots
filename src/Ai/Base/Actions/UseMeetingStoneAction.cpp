@@ -14,6 +14,7 @@
 #include "PlayerbotTextMgr.h"
 #include "Playerbots.h"
 #include "PositionValue.h"
+#include "WorldSession.h"
 
 bool UseMeetingStoneAction::Execute(Event event)
 {
@@ -62,6 +63,20 @@ bool SummonAction::Execute(Event /*event*/)
     Player* master = GetMaster();
     if (!master)
         return false;
+
+    // The repair always targets bot, even on reverse summoning. Keep
+    // ordinary admission across the entire synchronous summon path.
+    // When repair-on-summon is disabled, retain the original behavior.
+    bool const repairEnabled=sPlayerbotAIConfig.BotRepairWhenSummon;
+    auto* repairSession=bot->GetSession();
+    auto repairScope=repairEnabled && repairSession
+        ? repairSession->TryEnterLegacyRepair(bot)
+        : Acore::CharacterWriteOrdering::ManagedRepairRequestInterlock::LegacyScope{};
+    if (repairEnabled && !repairScope)
+    {
+        botAI->TellError("Summoning with equipment repair is temporarily unavailable while a protected repair is pending.");
+        return false;
+    }
 
     if (bot->GetPet())
         botAI->PetFollow();
@@ -115,6 +130,20 @@ bool SummonAction::SummonUsingNpcs(Player* summoner, Player* player, bool preser
     if (!sPlayerbotAIConfig.SummonAtInnkeepersEnabled)
         return false;
 
+    // The repair always targets bot, even on reverse summoning. Keep
+    // ordinary admission across the entire synchronous summon path.
+    // When repair-on-summon is disabled, retain the original behavior.
+    bool const repairEnabled=sPlayerbotAIConfig.BotRepairWhenSummon;
+    auto* repairSession=bot->GetSession();
+    auto repairScope=repairEnabled && repairSession
+        ? repairSession->TryEnterLegacyRepair(bot)
+        : Acore::CharacterWriteOrdering::ManagedRepairRequestInterlock::LegacyScope{};
+    if (repairEnabled && !repairScope)
+    {
+        botAI->TellError("Summoning with equipment repair is temporarily unavailable while a protected repair is pending.");
+        return false;
+    }
+
     std::list<Unit*> targets;
     Acore::AnyUnitInObjectRangeCheck u_check(summoner, sPlayerbotAIConfig.SightDistance);
     Acore::UnitListSearcher<Acore::AnyUnitInObjectRangeCheck> searcher(summoner, targets, u_check);
@@ -167,6 +196,20 @@ bool SummonAction::Teleport(Player* summoner, Player* player, bool preserveAuras
     if (!summoner || summoner == player)
         return false;
 
+    // The repair always targets bot, even on reverse summoning. Keep
+    // ordinary admission across the entire synchronous summon path.
+    // When repair-on-summon is disabled, retain the original behavior.
+    bool const repairEnabled=sPlayerbotAIConfig.BotRepairWhenSummon;
+    auto* repairSession=bot->GetSession();
+    auto repairScope=repairEnabled && repairSession
+        ? repairSession->TryEnterLegacyRepair(bot)
+        : Acore::CharacterWriteOrdering::ManagedRepairRequestInterlock::LegacyScope{};
+    if (repairEnabled && !repairScope)
+    {
+        botAI->TellError("Summoning with equipment repair is temporarily unavailable while a protected repair is pending.");
+        return false;
+    }
+
     if (player->GetVehicle())
     {
         botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
@@ -186,7 +229,7 @@ bool SummonAction::Teleport(Player* summoner, Player* player, bool preserveAuras
 
             if (summoner->IsWithinLOS(x, y, z))
             {
-                if (sPlayerbotAIConfig.BotRepairWhenSummon)  // .conf option to repair bot gear when summoned 0 = off, 1 = on
+                if (repairEnabled)  // frozen for this synchronous teleport attempt
                     bot->DurabilityRepairAll(false, 1.0f, false);
 
                 if (summoner->IsInCombat() && !sPlayerbotAIConfig.AllowSummonInCombat)
