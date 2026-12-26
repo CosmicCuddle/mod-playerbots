@@ -62,6 +62,10 @@ public:
     static ObjectGuid GetRandomBot();
     static void Init();
     void Refresh();
+    // Direct entry point: false means no admission and no factory effects.
+    // True means the original synchronous method returned, not a durable
+    // receipt or proof that every optional equipment operation succeeded.
+    [[nodiscard]] static bool TryRefresh(Player* bot);
     void Randomize(bool incremental);
     static std::list<uint32> classQuestIds;
     void ClearEverything();
@@ -84,6 +88,10 @@ public:
     static void DestroyEquippedGear(Player* bot);
     static void AutoGear(Player* bot, uint32 itemQuality, uint32 ilvl, bool incremental, bool secondChance = false,
                         bool applyFinishers = true);
+    // Standalone direct gear operation only. Callers with preceding
+    // destructive reset/companion effects still need an outer scope.
+    [[nodiscard]] static bool TryAutoGear(Player* bot, uint32 itemQuality, uint32 ilvl, bool incremental,
+                                        bool secondChance = false, bool applyFinishers = true);
     void InitPetTalents();
     void CleanupConsumables();
     void InitReagents();

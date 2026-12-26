@@ -40,6 +40,7 @@
 #include "SpellMgr.h"
 #include "Trainer.h"
 #include "World.h"
+#include "WorldSession.h"
 #include <array>
 #include <unordered_set>
 #include <utility>
@@ -1085,6 +1086,20 @@ void PlayerbotFactory::Randomize(bool incremental)
     LOG_DEBUG("playerbots", "Initialization Done.");
     if (pmo)
         pmo->finish();
+}
+
+bool PlayerbotFactory::TryRefresh(Player* bot)
+{
+    auto* session=bot?bot->GetSession():nullptr;
+    if (!session)
+        return false;
+    auto repairScope=session->TryEnterLegacyRepair(bot);
+    if (!repairScope)
+        return false;
+
+    PlayerbotFactory factory(bot, bot->GetLevel());
+    factory.Refresh();
+    return true;
 }
 
 void PlayerbotFactory::Refresh()
@@ -4090,6 +4105,20 @@ void PlayerbotFactory::DestroyEquippedGear(Player* bot)
         if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             bot->DestroyItem(INVENTORY_SLOT_BAG_0, slot, true);
     }
+}
+
+bool PlayerbotFactory::TryAutoGear(Player* bot, uint32 itemQuality, uint32 ilvl, bool incremental,
+                                   bool secondChance, bool applyFinishers)
+{
+    auto* session=bot?bot->GetSession():nullptr;
+    if (!session)
+        return false;
+    auto repairScope=session->TryEnterLegacyRepair(bot);
+    if (!repairScope)
+        return false;
+
+    AutoGear(bot, itemQuality, ilvl, incremental, secondChance, applyFinishers);
+    return true;
 }
 
 void PlayerbotFactory::AutoGear(Player* bot, uint32 itemQuality, uint32 ilvl, bool incremental, bool secondChance,
