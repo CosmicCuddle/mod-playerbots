@@ -7,10 +7,11 @@
 #include "AcceptResurrectAction.h"
 #include "Event.h"
 #include "Playerbots.h"
+#include "ScriptMgr.h"
 
 bool AcceptResurrectAction::Execute(Event event)
 {
-    if (bot->IsAlive())
+    if (bot->IsAlive() || !sScriptMgr->OnPlayerCanResurrect(bot))
         return false;
 
     WorldPacket p(event.getPacket());
